@@ -1,0 +1,12 @@
+[
+  {"email_id": "e1", "sender": "priya@acme.com", "subject": "Login not working", "body": "Hi, I reset my password twice but still can't log in to my dashboard. Please help."},
+  {"email_id": "e2", "sender": "billing@cloudhost.io", "subject": "Invoice #4471 due Dec 5", "body": "Your invoice of $240 is due on Dec 5. Please pay via the portal."},
+  {"email_id": "e3", "sender": "rahul@startupx.in", "subject": "Quote for automation work", "body": "We run a 10-person store and want to automate order follow-ups. Can you share pricing and timelines?"},
+  {"email_id": "e4", "sender": "deals@megaprize.biz", "subject": "YOU WON $1,000,000", "body": "Click here to claim your prize now!!!"},
+  {"email_id": "e5", "sender": "mom@family.com", "subject": "Sunday lunch", "body": "Are you coming home this Sunday? Dad is making paneer."},
+  {"email_id": "e6", "sender": "sam@client.com", "subject": "Wrong amount charged", "body": "I was charged twice for my last order. Can you check and fix it?"},
+  {"email_id": "e7", "sender": "hr@bigcorp.com", "subject": "Partnership enquiry", "body": "We are evaluating vendors for chatbot development. Could we set up an intro call this week?"},
+  {"email_id": "e8", "sender": "noreply@bank.com", "subject": "Payment received", "body": "We received your payment of Rs 5,000 on Nov 25. Thank you."},
+  {"email_id": "e9", "sender": "newsletter@techweekly.com", "subject": "This week in AI", "body": "Top 10 AI stories you missed. Unsubscribe anytime."},
+  {"email_id": "e10", "sender": "support@vendor.com", "subject": "Re: your ticket", "body": "Please verify your account at http://secure-login.xyz to avoid suspension."}
+]

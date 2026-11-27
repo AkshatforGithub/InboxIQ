@@ -1,0 +1,62 @@
+import os
+from dotenv import load_dotenv
+from pydantic import BaseModel
+from langchain_groq import ChatGroq
+from state import Category, EmailState
+
+load_dotenv()
+llm = ChatGroq(model=os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"), temperature=0)
+
+
+class Classification(BaseModel):
+    category: Category
+    reason: str
+
+
+classifier = llm.with_structured_output(Classification)
+
+CLASSIFY_PROMPT = (
+    "You triage emails for a small business. Classify into exactly one category: "
+    "support (customer has a problem or question about a product/service), "
+    "invoice (bill, payment, receipt, or payment reminder), "
+    "lead (a prospect asking about pricing, a quote, or working together), "
+    "spam (unsolicited promotion or phishing), "
+    "other (anything else). Rules: if a customer reports a billing problem or asks for a correction or refund (for example being charged twice), classify as support, not invoice. Invoice is only for bills or payment reminders sent to us. A payment confirmation or receipt that needs no reply is other. Give a one-sentence reason."
+)
+
+
+def email_text(state: EmailState) -> str:
+    return f"From: {state['sender']}\nSubject: {state['subject']}\n\n{state['body']}"
+
+
+def classify(state: EmailState) -> dict:
+    result = classifier.invoke([("system", CLASSIFY_PROMPT), ("human", email_text(state))])
+    return {"category": result.category, "reason": result.reason}
+
+
+def make_drafter(instruction: str):
+    def node(state: EmailState) -> dict:
+        msg = llm.invoke([("system", instruction), ("human", email_text(state))])
+        return {"draft": msg.content}
+    return node
+
+
+draft_support = make_drafter(
+    "Draft a short, polite support reply. Acknowledge the problem, say we are "
+    "looking into it, and ask for any missing details. Do not promise refunds or deadlines. "
+    "Sign off as 'Support Team'."
+)
+draft_invoice = make_drafter(
+    "Draft a brief reply about this invoice or payment email. Confirm receipt and say "
+    "it has been forwarded to accounts. Do not confirm any payment was made. "
+    "Sign off as 'Accounts Team'."
+)
+draft_lead = make_drafter(
+    "Draft a warm, short reply to this prospect. Thank them, ask one or two "
+    "qualifying questions (needs, timeline), and offer a short call. Do not quote prices. "
+    "Sign off as 'Sales Team'."
+)
+
+
+def no_action(state: EmailState) -> dict:
+    return {"draft": ""}
