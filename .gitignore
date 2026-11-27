@@ -1,0 +1,16 @@
+# Secrets
+.env
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Local state (Stage 3 checkpoint DB)
+*.db
+*.sqlite
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
