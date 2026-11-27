@@ -59,4 +59,4 @@ draft_lead = make_drafter(
 
 
 def no_action(state: EmailState) -> dict:
-    return {"draft": ""}
+    return {"draft": "", "status": "skipped"}

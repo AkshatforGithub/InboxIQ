@@ -11,3 +11,5 @@ class EmailState(TypedDict, total=False):
     category: str
     reason: str
     draft: str
+    status: str
+    final_draft: str
