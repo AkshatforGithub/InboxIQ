@@ -3,6 +3,7 @@ from dotenv import load_dotenv
 from pydantic import BaseModel
 from langchain_groq import ChatGroq
 from state import Category, EmailState
+from prompts import get_prompt_text
 
 load_dotenv()
 llm = ChatGroq(model=os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"), temperature=0)
@@ -30,28 +31,28 @@ def email_text(state: EmailState) -> str:
 
 
 def classify(state: EmailState) -> dict:
-    result = classifier.invoke([("system", CLASSIFY_PROMPT), ("human", email_text(state))])
+    result = classifier.invoke([("system", get_prompt_text("classify", CLASSIFY_PROMPT)), ("human", email_text(state))])
     return {"category": result.category, "reason": result.reason}
 
 
-def make_drafter(instruction: str):
+def make_drafter(name: str, instruction: str):
     def node(state: EmailState) -> dict:
-        msg = llm.invoke([("system", instruction), ("human", email_text(state))])
+        msg = llm.invoke([("system", get_prompt_text(name, instruction)), ("human", email_text(state))])
         return {"draft": msg.content}
     return node
 
 
-draft_support = make_drafter(
+draft_support = make_drafter("draft_support",
     "Draft a short, polite support reply. Acknowledge the problem, say we are "
     "looking into it, and ask for any missing details. Do not promise refunds or deadlines. "
     "Sign off as 'Support Team'."
 )
-draft_invoice = make_drafter(
+draft_invoice = make_drafter("draft_invoice",
     "Draft a brief reply about this invoice or payment email. Confirm receipt and say "
     "it has been forwarded to accounts. Do not confirm any payment was made. "
     "Sign off as 'Accounts Team'."
 )
-draft_lead = make_drafter(
+draft_lead = make_drafter("draft_lead",
     "Draft a warm, short reply to this prospect. Thank them, ask one or two "
     "qualifying questions (needs, timeline), and offer a short call. Do not quote prices. "
     "Sign off as 'Sales Team'."
