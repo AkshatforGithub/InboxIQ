@@ -8,10 +8,21 @@ from langgraph.types import Command
 from langfuse import get_client
 from langfuse.langchain import CallbackHandler
 from graph import build_graph
+import gmail_client
 
 conn = sqlite3.connect("triage.db", check_same_thread=False)
 app = build_graph(SqliteSaver(conn))
 emails = {e["email_id"]: e for e in json.load(open("emails.json"))}
+
+
+def thread_ids():
+    return [r[0] for r in conn.execute("select distinct thread_id from checkpoints")]
+
+
+def source():
+    if "--gmail" in sys.argv:
+        return {e["email_id"]: e for e in gmail_client.fetch_unread(10)}
+    return emails
 
 
 def tid(eid):
@@ -32,7 +43,7 @@ def cfg(eid):
 
 
 def ingest():
-    for eid, e in emails.items():
+    for eid, e in source().items():
         if app.get_state(tid(eid)).values:
             continue  # already processed: never run the same email twice
         app.invoke(e, cfg(eid))
@@ -40,7 +51,7 @@ def ingest():
 
 
 def status():
-    for eid in emails:
+    for eid in thread_ids():
         s = app.get_state(tid(eid))
         if not s.values:
             label = "new"
@@ -52,13 +63,14 @@ def status():
 
 
 def review():
-    for eid in emails:
+    for eid in thread_ids():
         s = app.get_state(tid(eid))
         if not s.next:
             continue
         v = s.values
         print("=" * 70)
         print(f"{eid} | {v['subject']} | {v['category']}\n")
+        print(v["body"][:400], "\n---")
         print(v["draft"])
         choice = input("\n[a]approve  [e]edit  [r]reject  [s]skip > ").strip().lower()
         action = {"a": "approve", "e": "edit", "r": "reject"}.get(choice)
