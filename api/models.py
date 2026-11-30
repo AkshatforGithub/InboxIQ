@@ -40,23 +40,36 @@ class Settings(Base):
     __tablename__ = "settings"
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     poll_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
-    auto_reply_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
-    auto_reply_categories: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list)
     user: Mapped[User] = relationship(back_populates="settings")
 
 
 class EmailIndex(Base):
-    """One row per (user, email). Dashboard reads this; graph state lives in checkpoints.
+    """One row per (user, email) in the recent-inbox window. Graph state lives in checkpoints.
 
-    status: processing | pending | skipped | approved | edited | rejected | sending | sent | error
+    status:
+      classifying  fetched, category being assigned
+      new          listed in Inbox (classified, no draft yet)
+      drafting     user asked for a draft / monitored thread, graph running
+      pending      draft waiting for approval
+      approved | edited | rejected | skipped   decided
+      sending | sent                           auto-sent (monitored thread in send mode)
+      error        something failed; can still be drafted again
     """
     __tablename__ = "email_index"
     __table_args__ = (UniqueConstraint("user_id", "email_id"),)
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     email_id: Mapped[str] = mapped_column(String(128))
+    gmail_thread_id: Mapped[str | None] = mapped_column(String(64), index=True)
+    message_id: Mapped[str | None] = mapped_column(Text)
     subject: Mapped[str] = mapped_column(Text, default="")
     sender: Mapped[str] = mapped_column(Text, default="")
+    snippet: Mapped[str] = mapped_column(Text, default="")
+    body: Mapped[str | None] = mapped_column(Text)
+    received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    is_unread: Mapped[bool] = mapped_column(Boolean, default=False)
+    automated: Mapped[bool] = mapped_column(Boolean, default=False)  # auto-generated mail; never auto-answered
+    reason: Mapped[str | None] = mapped_column(Text)
     category: Mapped[str | None] = mapped_column(String(20))
     status: Mapped[str] = mapped_column(String(20), default="processing", index=True)
     trace_id: Mapped[str | None] = mapped_column(String(64))
@@ -65,6 +78,20 @@ class EmailIndex(Base):
     error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
+class MonitoredThread(Base):
+    """A conversation the user ticked: new inbound mail in it is handled automatically.
+
+    mode: draft  -> draft goes to Pending for approval
+          send   -> reply is sent without review
+    """
+    __tablename__ = "monitored_threads"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    gmail_thread_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    mode: Mapped[str] = mapped_column(String(10), default="draft")
+    subject: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
 class Waitlist(Base):

@@ -30,8 +30,9 @@ def email_text(state: EmailState) -> str:
     return f"From: {state['sender']}\nSubject: {state['subject']}\n\n{state['body']}"
 
 
-def classify(state: EmailState) -> dict:
-    result = classifier.invoke([("system", get_prompt_text("classify", CLASSIFY_PROMPT)), ("human", email_text(state))])
+def classify(state: EmailState, config=None) -> dict:
+    result = classifier.invoke([("system", get_prompt_text("classify", CLASSIFY_PROMPT)), ("human", email_text(state))],
+                               config=config)
     return {"category": result.category, "reason": result.reason}
 
 
@@ -66,6 +67,12 @@ draft_lead = make_drafter("draft_lead",
     "Draft a warm, short reply to this prospect. Thank them, ask one or two "
     "qualifying questions (needs, timeline), and offer a short call. Do not quote prices. "
     "Sign off as 'Sales Team'."
+)
+
+draft_general = make_drafter("draft_general",
+    "Draft a short, polite reply to this email on the recipient's behalf. Answer only what "
+    "is asked, keep the sender's tone, and do not invent facts, prices, dates or commitments; "
+    "where details are missing, say you will follow up. Sign off with 'Best regards'."
 )
 
 

@@ -1,12 +1,14 @@
 import { forwardRef, useEffect, useState } from "react";
 import { type EmailDetail as Detail, senderAddress, senderName } from "../api";
 import { CategoryMark } from "./CategoryMark";
+import { MonitorControl } from "./MonitorControl";
 import s from "./EmailDetail.module.css";
 
 interface Props {
   email: Detail;
   dev: boolean;
   onDecide: (action: "approve" | "edit" | "reject", draft?: string) => void;
+  onDraft: () => void;
 }
 
 const OUTCOME: Record<string, (dev: boolean) => string> = {
@@ -18,14 +20,14 @@ const OUTCOME: Record<string, (dev: boolean) => string> = {
 };
 
 export const EmailDetail = forwardRef<HTMLTextAreaElement, Props>(function EmailDetail(
-  { email, dev, onDecide },
+  { email, dev, onDecide, onDraft },
   draftRef,
 ) {
   const [draft, setDraft] = useState(email.draft);
   useEffect(() => setDraft(email.draft), [email.email_id, email.draft]);
   const pending = email.status === "pending";
   const changed = draft.trim() !== email.draft.trim();
-  const when = new Date(email.created_at).toLocaleString([], {
+  const when = new Date(email.received_at).toLocaleString([], {
     dateStyle: "medium",
     timeStyle: "short",
   });
@@ -42,13 +44,29 @@ export const EmailDetail = forwardRef<HTMLTextAreaElement, Props>(function Email
           )}
           <span className="mono muted"> · {when}</span>
         </p>
+        {email.gmail_thread_id && <MonitorControl threadId={email.gmail_thread_id} mode={email.monitor} />}
       </header>
 
       <section className={s.original} aria-label="Original email">
         {email.body}
       </section>
 
-      {email.status === "skipped" ? (
+      {["new", "error", "classifying"].includes(email.status) ? (
+        <section className={s.reply}>
+          {email.reason && <p className={`${s.reason} muted`}>{email.reason}</p>}
+          {email.status === "error" && (
+            <p className={s.errorNote}>The last attempt failed. You can try again.</p>
+          )}
+          <div className={s.actions}>
+            <button type="button" className="btn btn-primary" onClick={onDraft} disabled={email.status === "classifying"}>
+              Draft a reply <kbd>d</kbd>
+            </button>
+          </div>
+          <p className={`${s.hint} muted`}>The draft appears in Pending for you to review before anything is saved.</p>
+        </section>
+      ) : email.status === "drafting" ? (
+        <p className={s.note}>Writing a draft…</p>
+      ) : email.status === "skipped" ? (
         <p className={s.note}>
           No reply drafted. {email.reason && <span className="muted">{email.reason}</span>}
         </p>

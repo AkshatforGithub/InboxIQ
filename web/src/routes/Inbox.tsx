@@ -19,29 +19,31 @@ interface Queued {
 }
 
 const UNDO_MS = 5000;
-const TABS: Tab[] = ["pending", "sent", "history", "skipped"];
+const TABS: Tab[] = ["inbox", "pending", "sent", "history"];
 const EMPTY: Record<Tab, string> = {
+  inbox: "No mail from the last week yet.",
   pending: "Nothing waiting on you.",
   sent: "Nothing has been sent automatically.",
   history: "No decisions yet.",
-  skipped: "Nothing skipped.",
 };
+const DRAFTABLE = ["new", "error"];
 
 export function Inbox() {
   const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
-  const tab = (TABS.includes(params.get("tab") as Tab) ? params.get("tab") : "pending") as Tab;
+  const tab = (TABS.includes(params.get("tab") as Tab) ? params.get("tab") : "inbox") as Tab;
 
   const me = useQuery({ queryKey: ["me"], queryFn: api.me });
   const list = useQuery({
     queryKey: ["emails", tab],
     queryFn: () => api.emails(tab),
-    refetchInterval: (q) => (q.state.data?.checking ? 2500 : 20000),
+    refetchInterval: (q) => (q.state.data?.busy ? 2500 : 20000),
   });
 
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastData | null>(null);
+  const [checked, setChecked] = useState<Set<string>>(new Set());
   const queued = useRef<Queued | null>(null);
   const draftRef = useRef<HTMLTextAreaElement>(null);
 
@@ -139,6 +141,36 @@ export function Inbox() {
     return () => window.clearTimeout(t);
   }, [toast]);
 
+  const draft = useMutation({
+    mutationFn: (ids: string[]) => api.draft(ids),
+    onSuccess: ({ drafting }) => {
+      setChecked(new Set());
+      qc.invalidateQueries({ queryKey: ["emails"] });
+      qc.invalidateQueries({ queryKey: ["email"] });
+      showToast(
+        drafting.length === 0
+          ? "Those emails already have drafts."
+          : `Writing ${drafting.length === 1 ? "a draft" : `${drafting.length} drafts`}. ${drafting.length === 1 ? "It" : "They"}'ll appear in Pending.`,
+      );
+    },
+    onError: (err) =>
+      showToast(
+        err instanceof ApiError && err.detail === "needs_reconnect"
+          ? "Gmail access expired. Reconnect in Settings first."
+          : "Couldn't start drafting. Please try again.",
+      ),
+  });
+
+  const draftable = items.filter((e) => DRAFTABLE.includes(e.status));
+  const toggle = (id: string, on: boolean) =>
+    setChecked((c) => {
+      const n = new Set(c);
+      if (on) n.add(id);
+      else n.delete(id);
+      return n;
+    });
+  const allChecked = draftable.length > 0 && draftable.every((e) => checked.has(e.email_id));
+
   const check = useMutation({
     mutationFn: api.checkNow,
     onSuccess: () => qc.invalidateQueries({ queryKey: ["emails"] }),
@@ -156,6 +188,12 @@ export function Inbox() {
         if (n) {
           setSelected(n.email_id);
           document.querySelector(`[data-row="${CSS.escape(n.email_id)}"]`)?.scrollIntoView({ block: "nearest" });
+        }
+      } else if (tab === "inbox" && current) {
+        if (ev.key === "x" && DRAFTABLE.includes(current.status)) {
+          toggle(current.email_id, !checked.has(current.email_id));
+        } else if (ev.key === "d" && DRAFTABLE.includes(current.status)) {
+          draft.mutate([current.email_id]);
         }
       } else if (tab === "pending" && detail.data?.status === "pending") {
         if (ev.key === "e") {
@@ -183,6 +221,7 @@ export function Inbox() {
           onChange={(t) => {
             flush();
             setSelected(null);
+            setChecked(new Set());
             setParams(t === "pending" ? {} : { tab: t });
           }}
         />
@@ -198,38 +237,87 @@ export function Inbox() {
       <div className={s.panes}>
         <aside className={s.listPane}>
           <div className={s.listBar}>
-            <span className="muted">
-              {checking ? "Checking your inbox…" : me.data?.dev ? "Sample inbox" : "Checks every few minutes"}
-            </span>
-            <button
-              type="button"
-              className="btn btn-quiet"
-              onClick={() => check.mutate()}
-              disabled={checking || me.data?.needs_reconnect}
-            >
-              Check now
-            </button>
+            {tab === "inbox" && draftable.length > 0 && (
+              <input
+                type="checkbox"
+                className={s.selectAll}
+                aria-label="Select all"
+                checked={allChecked}
+                onChange={(e) => setChecked(e.target.checked ? new Set(draftable.map((x) => x.email_id)) : new Set())}
+              />
+            )}
+            {tab === "inbox" && checked.size > 0 ? (
+              <>
+                <span>{checked.size} selected</span>
+                <span className={s.barSpacer} />
+                <button type="button" className="btn btn-quiet" onClick={() => setChecked(new Set())}>
+                  Clear
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => draft.mutate([...checked])}
+                  disabled={draft.isPending}
+                >
+                  Draft {checked.size === 1 ? "reply" : `${checked.size} replies`}
+                </button>
+              </>
+            ) : (
+              <>
+                <span className="muted">
+                  {checking ? "Checking your inbox…" : me.data?.dev ? "Sample inbox" : "Last 7 days, read and unread"}
+                </span>
+                <span className={s.barSpacer} />
+                <button
+                  type="button"
+                  className="btn btn-quiet"
+                  onClick={() => check.mutate()}
+                  disabled={checking || me.data?.needs_reconnect}
+                >
+                  Check now
+                </button>
+              </>
+            )}
           </div>
           {list.isPending ? null : (
-            <EmailList items={items} selected={currentId} onSelect={setSelected} empty={EMPTY[tab]} />
+            <EmailList
+              items={items}
+              selected={currentId}
+              onSelect={setSelected}
+              empty={EMPTY[tab]}
+              checked={tab === "inbox" ? checked : undefined}
+              onCheck={tab === "inbox" ? toggle : undefined}
+            />
           )}
         </aside>
 
         <main className={s.detailPane}>
           {detail.data && current ? (
-            <EmailDetail ref={draftRef} email={detail.data} dev={!!me.data?.dev} onDecide={decide} />
+            <EmailDetail
+              ref={draftRef}
+              email={detail.data}
+              dev={!!me.data?.dev}
+              onDecide={decide}
+              onDraft={() => currentId && draft.mutate([currentId])}
+            />
           ) : (
             !list.isPending &&
             items.length === 0 && (
               <div className={s.blank}>
                 <p className={s.blankTitle}>{EMPTY[tab]}</p>
                 {tab === "pending" && (
-                  <p className="muted">
-                    New mail that needs a reply will appear here with a draft ready.
-                  </p>
+                  <p className="muted">Pick emails in the Inbox and choose “Draft reply” to start.</p>
+                )}
+                {tab === "inbox" && (
+                  <p className="muted">Press “Check now” to load mail from the last 7 days.</p>
                 )}
               </div>
             )
+          )}
+          {tab === "inbox" && current && (
+            <p className={`${s.keys} muted`}>
+              <kbd>j</kbd> <kbd>k</kbd> move · <kbd>x</kbd> select · <kbd>d</kbd> draft a reply
+            </p>
           )}
           {tab === "pending" && current && (
             <p className={`${s.keys} muted`}>

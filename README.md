@@ -1,6 +1,6 @@
 # InboxIQ: approval-gated email triage agent
 
-An email triage agent built with LangGraph and Langfuse, served as a multi-user web app. People sign in with Google, and the inbox they sign in with is monitored. InboxIQ classifies new mail and drafts replies for the emails that need one. It then pauses so the user can approve, edit or reject each draft in a web dashboard. By default nothing is sent: an approved reply becomes a Gmail draft. Users can opt in to **auto-reply** for chosen categories, and replies in those categories are sent without review.
+An email triage agent built with LangGraph and Langfuse, served as a multi-user web app. People sign in with Google, and the Inbox view shows their mail from the last 7 days, read and unread, up to 50 emails. Each email gets a category label (support, invoice, lead, spam or other) but no draft. Users tick the emails they want answered, and InboxIQ writes drafts for them to approve, edit or reject. An approved reply becomes a Gmail draft. Users can also **monitor a conversation**: new mail in that thread is then drafted automatically, or sent automatically if they choose that for the thread.
 
 ## Architecture
 
@@ -149,7 +149,8 @@ GitHub Actions (every 10 min) ──POST /internal/poll──► Render: wakes t
 ## Known limits
 
 - Polling, not push: new mail shows up within `POLL_MINUTES`. Gmail push (Pub/Sub `watch`) would make it instant.
-- Only unread mail from the last two days is fetched, so a new user's whole backlog is not drafted.
+- The Inbox view covers the last 7 days, up to 50 emails (`INBOX_DAYS` and `INBOX_MAX` in `triage_service.py`). Each new email costs one classification call; drafts are written only on request or for monitored conversations.
+- Monitored conversations never auto-answer newsletters, auto-replies (`Auto-Submitted` or `Precedence` headers) or the user's own messages. Auto-sent replies carry `Auto-Submitted: auto-replied`, so other systems don't answer them back.
 - Prompts are fetched as plain text and not linked to generations, so Langfuse shows no per-prompt-version metrics.
 - `drafts.create` is not idempotent: a crash between the API call and the checkpoint could leave a duplicate draft.
 .

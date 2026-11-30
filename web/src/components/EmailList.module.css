@@ -1,4 +1,23 @@
 .list { list-style: none; margin: 0; padding: 0; }
+.item {
+  position: relative;
+  border-bottom: 1px solid var(--rule);
+  border-left: 2px solid transparent;
+  transition: background var(--ease);
+}
+.item:hover { background: rgb(234 223 205 / 0.5); }
+.item[data-selected="true"] { background: var(--sand); border-left-color: var(--accent); }
+.check {
+  position: absolute;
+  top: 16px;
+  left: 18px;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+  z-index: 1;
+}
 .row {
   display: flex;
   flex-direction: column;
@@ -6,19 +25,25 @@
   width: 100%;
   padding: 14px 20px 14px 22px;
   border: 0;
-  border-bottom: 1px solid var(--rule);
-  border-left: 2px solid transparent;
   background: none;
   text-align: left;
   font: inherit;
   color: inherit;
   cursor: pointer;
-  transition: background var(--ease);
 }
-.row:hover { background: rgb(234 223 205 / 0.5); }
-.row[aria-selected="true"] { background: var(--sand); border-left-color: var(--accent); }
+.row[data-checkable="true"] { padding-left: 46px; }
 .top { display: flex; justify-content: space-between; gap: 12px; }
-.sender { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sender {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-muted);
+}
+.row[data-unread="true"] .sender { color: var(--ink); font-weight: 600; }
+.unreadDot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: none; }
 .subject {
   font-family: var(--font-display);
   font-variation-settings: "opsz" 24;
@@ -28,4 +53,19 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.row[data-unread="true"] .subject { font-weight: 600; }
+.snippet {
+  font-size: var(--text-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.marks { display: flex; align-items: center; gap: 12px; margin-top: 2px; }
+.monitored, .note {
+  font-size: var(--text-xs);
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.06em;
+}
+.monitored { color: var(--olive); }
+.note { color: var(--ink-muted); font-style: italic; font-variant-caps: normal; letter-spacing: 0; }
 .empty { padding: 40px 22px; font-family: var(--font-display); font-style: italic; font-size: var(--text-md); }

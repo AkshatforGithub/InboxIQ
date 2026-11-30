@@ -1,4 +1,5 @@
-export type Tab = "pending" | "sent" | "history" | "skipped";
+export type Tab = "inbox" | "pending" | "sent" | "history";
+export type MonitorMode = "draft" | "send";
 export type Category = "support" | "invoice" | "lead" | "spam" | "other";
 
 export interface Me {
@@ -16,32 +17,44 @@ export interface EmailItem {
   email_id: string;
   subject: string;
   sender: string;
+  snippet: string;
   category: Category | null;
+  reason: string | null;
   status: string;
   draft_id: string | null;
-  created_at: string;
+  unread: boolean;
+  gmail_thread_id: string | null;
+  monitor: MonitorMode | null;
+  received_at: string;
   updated_at: string;
 }
 
 export interface EmailDetail extends EmailItem {
   body: string;
-  reason: string;
   draft: string;
   final_draft: string;
+  error: string | null;
 }
 
 export interface EmailList {
   items: EmailItem[];
   counts: Record<Tab, number>;
   checking: boolean;
+  busy: boolean;
 }
 
 export interface SettingsData {
   poll_enabled: boolean;
-  auto_reply_enabled: boolean;
-  auto_reply_categories: string[];
-  available_categories: string[];
   poll_minutes: number;
+  inbox_days: number;
+  inbox_max: number;
+}
+
+export interface Monitor {
+  gmail_thread_id: string;
+  mode: MonitorMode;
+  subject: string;
+  created_at: string;
 }
 
 export class ApiError extends Error {
@@ -78,6 +91,19 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ action, draft }),
     }),
+  draft: (ids: string[]) =>
+    request<{ drafting: string[] }>("/api/emails/draft", {
+      method: "POST",
+      body: JSON.stringify({ email_ids: ids }),
+    }),
+  monitors: () => request<{ items: Monitor[] }>("/api/monitors"),
+  setMonitor: (threadId: string, mode: MonitorMode) =>
+    request<{ items: Monitor[] }>(`/api/monitors/${encodeURIComponent(threadId)}`, {
+      method: "PUT",
+      body: JSON.stringify({ mode }),
+    }),
+  removeMonitor: (threadId: string) =>
+    request<{ items: Monitor[] }>(`/api/monitors/${encodeURIComponent(threadId)}`, { method: "DELETE" }),
   checkNow: () => request<{ started: boolean }>("/api/ingest/now", { method: "POST" }),
   settings: () => request<SettingsData>("/api/settings"),
   saveSettings: (patch: Partial<SettingsData>) =>

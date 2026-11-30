@@ -1,25 +1,25 @@
-import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { api, type SettingsData } from "../api";
+import { api, type MonitorMode, type SettingsData } from "../api";
 import { Header } from "../components/Header";
 import { Toggle } from "../components/Toggle";
-import { CategoryMark } from "../components/CategoryMark";
 import s from "./Settings.module.css";
-
-const CATEGORY_NOTES: Record<string, string> = {
-  support: "Customers with a problem or a question.",
-  lead: "Prospects asking about pricing or working together.",
-  invoice:
-    "Bills and payment reminders. Off by default: an automatic reply here can read like a payment confirmation.",
-};
 
 export function Settings() {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const me = useQuery({ queryKey: ["me"], queryFn: api.me });
   const settings = useQuery({ queryKey: ["settings"], queryFn: api.settings });
-  const [confirming, setConfirming] = useState(false);
+  const monitors = useQuery({ queryKey: ["monitors"], queryFn: api.monitors });
+  const onMonitors = (data: { items: unknown }) => {
+    qc.setQueryData(["monitors"], data);
+    qc.invalidateQueries({ queryKey: ["emails"] });
+  };
+  const setMode = useMutation({
+    mutationFn: ({ id, mode }: { id: string; mode: MonitorMode }) => api.setMonitor(id, mode),
+    onSuccess: onMonitors,
+  });
+  const removeMon = useMutation({ mutationFn: (id: string) => api.removeMonitor(id), onSuccess: onMonitors });
 
   const save = useMutation({
     mutationFn: (patch: Partial<SettingsData>) => api.saveSettings(patch),
@@ -29,11 +29,6 @@ export function Settings() {
   if (!me.data || !settings.data) return <Header />;
   const st = settings.data;
   const u = me.data;
-
-  const toggleCategory = (c: string, on: boolean) => {
-    const next = on ? [...st.auto_reply_categories, c] : st.auto_reply_categories.filter((x) => x !== c);
-    save.mutate({ auto_reply_categories: next });
-  };
 
   const signOut = async () => {
     await api.logout();
@@ -57,7 +52,7 @@ export function Settings() {
                   ? "Local development user. Nothing touches Gmail."
                   : u.needs_reconnect
                     ? "Access has expired. Reconnect to keep checking new mail."
-                    : "Connected. InboxIQ reads unread mail from the last two days and saves drafts here."}
+                    : `Connected. InboxIQ lists the last ${st.inbox_days} days of mail (up to ${st.inbox_max}) and saves drafts here.`}
               </p>
             </div>
             {!u.dev && (
@@ -84,65 +79,35 @@ export function Settings() {
         </section>
 
         <section className={s.section}>
-          <h2>Auto-reply</h2>
+          <h2>Monitored conversations</h2>
           <p className={s.lede}>
-            For the categories you choose, InboxIQ sends its draft straight away from your address,
-            without waiting for you. Everything else still waits in Pending.
+            New mail in these conversations is handled for you. Open any email and choose “Monitor this
+            conversation” to add one.
           </p>
-
-          <div className={s.row}>
-            <p className={s.value}>{st.auto_reply_enabled ? "Auto-reply is on" : "Auto-reply is off"}</p>
-            <Toggle
-              label="Auto-reply"
-              checked={st.auto_reply_enabled}
-              disabled={u.needs_reconnect}
-              onChange={(v) => (v ? setConfirming(true) : save.mutate({ auto_reply_enabled: false }))}
-            />
-          </div>
-
-          {confirming && !st.auto_reply_enabled && (
-            <div className={`${s.confirm} fade-in`}>
-              <p>
-                Replies to{" "}
-                <strong>{st.auto_reply_categories.length ? st.auto_reply_categories.join(", ") : "no categories yet"}</strong>{" "}
-                emails will be sent as <strong>{u.email}</strong> without review. You can turn this off at any
-                time; anything already sent stays sent.
-              </p>
-              <div className={s.confirmActions}>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={!st.auto_reply_categories.length}
-                  onClick={() => {
-                    save.mutate({ auto_reply_enabled: true });
-                    setConfirming(false);
-                  }}
-                >
-                  Turn on auto-reply
-                </button>
-                <button type="button" className="btn btn-quiet" onClick={() => setConfirming(false)}>
-                  Cancel
-                </button>
-              </div>
-            </div>
+          {monitors.data && monitors.data.items.length === 0 && (
+            <p className={`${s.empty} muted`}>You aren't monitoring any conversations.</p>
           )}
-
-          <fieldset className={s.categories}>
-            <legend className={s.legend}>Send automatically for</legend>
-            {st.available_categories.map((c) => (
-              <label key={c} className={s.category}>
-                <input
-                  type="checkbox"
-                  checked={st.auto_reply_categories.includes(c)}
-                  onChange={(e) => toggleCategory(c, e.target.checked)}
-                />
-                <span>
-                  <CategoryMark category={c} />
-                  <span className={`${s.note} muted`}>{CATEGORY_NOTES[c]}</span>
-                </span>
-              </label>
-            ))}
-          </fieldset>
+          {monitors.data && monitors.data.items.length > 0 && (
+            <ul className={s.monitors}>
+              {monitors.data.items.map((m) => (
+                <li key={m.gmail_thread_id} className={s.monitor}>
+                  <span className={s.monitorSubject}>{m.subject || "(no subject)"}</span>
+                  <select
+                    className={s.select}
+                    aria-label={`What happens for “${m.subject}”`}
+                    value={m.mode}
+                    onChange={(e) => setMode.mutate({ id: m.gmail_thread_id, mode: e.target.value as MonitorMode })}
+                  >
+                    <option value="draft">Draft for approval</option>
+                    <option value="send">Send automatically</option>
+                  </select>
+                  <button type="button" className="btn btn-quiet" onClick={() => removeMon.mutate(m.gmail_thread_id)}>
+                    Stop
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
 
         <section className={s.section}>
@@ -160,7 +125,7 @@ export function Settings() {
           </button>
         </section>
 
-        {save.isError && <p className={s.error}>Couldn't save that change. Please try again.</p>}
+        {(save.isError || setMode.isError || removeMon.isError) && <p className={s.error}>Couldn't save that change. Please try again.</p>}
       </main>
     </div>
   );

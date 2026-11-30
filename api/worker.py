@@ -23,7 +23,7 @@ def poll_all():
     for uid in ids:
         try:
             with session_scope() as db:
-                n = ts.ingest_for_user(db, db.get(User, uid))
+                n = ts.sync_inbox(db, db.get(User, uid))
             if n:
                 log.info("user %s: %s new", uid, n)
         except ReconnectNeeded:

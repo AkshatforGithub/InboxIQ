@@ -17,3 +17,4 @@ class EmailState(TypedDict, total=False):
     final_draft: str
     draft_id: str
     sent_message_id: str
+    requested: bool  # user asked for a reply (selected it, or monitors the thread)

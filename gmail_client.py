@@ -1,9 +1,11 @@
 """Gmail access for one user. The caller builds the service from that user's credentials.
 
-Reads use gmail.readonly; drafts and sends use gmail.compose. send_reply is only called by
+Reads (read and unread mail) use gmail.readonly; drafts and sends use gmail.compose. send_reply is only called by
 the auto-reply node, for users who turned auto-reply on.
 """
 import base64
+from datetime import datetime, timezone
+from html import unescape
 from email.message import EmailMessage
 from email.utils import parseaddr
 from googleapiclient.discovery import build
@@ -24,25 +26,54 @@ def _body(payload):
     return ""
 
 
-def fetch_unread(svc, max_results=10, query="is:unread in:inbox newer_than:2d"):
-    refs = svc.users().messages().list(userId="me", q=query, maxResults=max_results).execute()
-    out = []
-    for m in refs.get("messages", []):
-        msg = svc.users().messages().get(userId="me", id=m["id"], format="full").execute()
-        h = {x["name"].lower(): x["value"] for x in msg["payload"]["headers"]}
-        out.append({
-            "email_id": msg["id"],
-            "sender": h.get("from", ""),
-            "subject": h.get("subject", ""),
-            "body": (_body(msg["payload"]) or msg.get("snippet", ""))[:4000],
-            "gmail_thread_id": msg["threadId"],
-            "message_id": h.get("message-id", ""),
-        })
-    return out
+def _list_ids(svc, query, max_results):
+    ids, token = [], None
+    while len(ids) < max_results:
+        resp = svc.users().messages().list(userId="me", q=query, pageToken=token,
+                                           maxResults=min(100, max_results - len(ids))).execute()
+        ids += [m["id"] for m in resp.get("messages", [])]
+        token = resp.get("nextPageToken")
+        if not token:
+            break
+    return ids
 
 
-def _reply_message(state, text):
+def recent_ids(svc, days=7, max_results=50):
+    """Ids of recent inbox mail, read and unread, newest first, plus which of them are unread."""
+    window = f"in:inbox newer_than:{days}d"
+    ids = _list_ids(svc, window, max_results)
+    unread = set(_list_ids(svc, window + " is:unread", max_results))
+    return ids, unread
+
+
+def _automated(h):
+    """Mailing lists, newsletters and auto-responders: never answer these automatically."""
+    auto = h.get("auto-submitted", "no").lower()
+    prec = h.get("precedence", "").lower()
+    return auto != "no" or prec in ("bulk", "list", "junk", "auto_reply") or "list-id" in h
+
+
+def get_message(svc, msg_id):
+    msg = svc.users().messages().get(userId="me", id=msg_id, format="full").execute()
+    h = {x["name"].lower(): x["value"] for x in msg["payload"]["headers"]}
+    return {
+        "email_id": msg["id"],
+        "sender": h.get("from", ""),
+        "subject": h.get("subject", ""),
+        "body": (_body(msg["payload"]) or msg.get("snippet", ""))[:4000],
+        "snippet": unescape(msg.get("snippet", "")),
+        "gmail_thread_id": msg["threadId"],
+        "message_id": h.get("message-id", ""),
+        "received_at": datetime.fromtimestamp(int(msg["internalDate"]) / 1000, tz=timezone.utc),
+        "is_unread": "UNREAD" in msg.get("labelIds", []),
+        "automated": _automated(h),
+    }
+
+
+def _reply_message(state, text, auto=False):
     msg = EmailMessage()
+    if auto:
+        msg["Auto-Submitted"] = "auto-replied"  # RFC 3834: tells other systems not to answer back
     msg["To"] = parseaddr(state["sender"])[1]
     subj = state["subject"]
     msg["Subject"] = subj if subj.lower().startswith("re:") else "Re: " + subj
@@ -60,5 +91,5 @@ def create_draft(svc, state):
 
 
 def send_reply(svc, state):
-    body = _reply_message(state, state["draft"])
+    body = _reply_message(state, state["draft"], auto=True)
     return svc.users().messages().send(userId="me", body=body).execute()["id"]

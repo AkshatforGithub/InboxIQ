@@ -24,8 +24,6 @@ GMAIL_COMPOSE = "https://www.googleapis.com/auth/gmail.compose"
 BASE_SCOPES = ["openid", "https://www.googleapis.com/auth/userinfo.email",
                "https://www.googleapis.com/auth/userinfo.profile", GMAIL_READ, GMAIL_COMPOSE]
 
-DRAFT_CATEGORIES = ("support", "invoice", "lead")
-DEFAULT_AUTO_CATEGORIES = ["support", "lead"]
 
 if OAUTH_REDIRECT_URL.startswith("http://localhost"):
     os.environ.setdefault("OAUTHLIB_INSECURE_TRANSPORT", "1")  # local dev over http

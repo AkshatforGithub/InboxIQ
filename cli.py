@@ -1,6 +1,7 @@
 """Terminal front end over triage_service. Defaults to the local dev user (inbox = emails.json).
 
 python cli.py ingest | status | review
+python cli.py draft e1 e3                      # write drafts for chosen inbox emails
 python cli.py --user you@gmail.com status     # act as a signed-up user
 """
 import argparse
@@ -10,7 +11,8 @@ from api.models import User
 import triage_service as ts
 
 p = argparse.ArgumentParser()
-p.add_argument("cmd", nargs="?", default="status", choices=["ingest", "status", "review"])
+p.add_argument("cmd", nargs="?", default="status", choices=["ingest", "status", "review", "draft"])
+p.add_argument("ids", nargs="*", help="email ids for draft")
 p.add_argument("--user", default="dev@localhost")
 args = p.parse_args()
 
@@ -24,7 +26,12 @@ with session_scope() as db:
         db.commit()
 
     if args.cmd == "ingest":
-        print("processed", ts.ingest_for_user(db, user))
+        print("new emails:", ts.sync_inbox(db, user))
+
+    elif args.cmd == "draft":
+        claimed = ts.mark_drafting(db, user, args.ids)
+        ts.draft_emails(user.id, claimed)
+        print("drafted:", ", ".join(claimed) or "nothing (ids must be in the Inbox view)")
 
     elif args.cmd == "status":
         for tab in ts.TABS:

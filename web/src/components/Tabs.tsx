@@ -2,10 +2,10 @@ import type { Tab } from "../api";
 import s from "./Tabs.module.css";
 
 const LABELS: Record<Tab, string> = {
+  inbox: "Inbox",
   pending: "Pending",
   sent: "Sent",
   history: "History",
-  skipped: "Skipped",
 };
 
 interface Props {

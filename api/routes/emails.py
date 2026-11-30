@@ -2,7 +2,7 @@ import logging
 import threading
 from typing import Literal
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from api.db import get_db, session_scope
 from api.gmail_auth import ReconnectNeeded
@@ -24,7 +24,7 @@ def run_ingest(user_id: int):
         _running.add(user_id)
     try:
         with session_scope() as db:
-            ts.ingest_for_user(db, db.get(User, user_id))
+            ts.sync_inbox(db, db.get(User, user_id))
     except ReconnectNeeded:
         pass
     except Exception:
@@ -35,10 +35,12 @@ def run_ingest(user_id: int):
 
 
 @router.get("/emails")
-def emails(tab: Literal["pending", "sent", "history", "skipped"] = "pending",
+def emails(tab: Literal["inbox", "pending", "sent", "history"] = "inbox",
            user: User = Depends(current_user), db: Session = Depends(get_db)):
-    return {"items": ts.list_emails(db, user, tab), "counts": ts.counts(db, user),
-            "checking": user.id in _running}
+    items = ts.list_emails(db, user, tab)
+    counts = ts.counts(db, user)
+    busy = user.id in _running or any(e["status"] in ("classifying", "drafting") for e in items)
+    return {"items": items, "counts": counts, "checking": user.id in _running, "busy": busy}
 
 
 @router.get("/emails/{email_id}")
@@ -67,6 +69,22 @@ def decide(email_id: str, body: Decision, user: User = Depends(current_user), db
     if data is None:
         raise HTTPException(404)
     return data
+
+
+class DraftRequest(BaseModel):
+    email_ids: list[str] = Field(min_length=1, max_length=50)
+
+
+@router.post("/emails/draft", status_code=202)
+def draft(body: DraftRequest, tasks: BackgroundTasks, user: User = Depends(current_user),
+          db: Session = Depends(get_db)):
+    """Write drafts for the emails the user picked in the Inbox view."""
+    if user.credentials and user.credentials.needs_reconnect:
+        raise HTTPException(409, "needs_reconnect")
+    claimed = ts.mark_drafting(db, user, body.email_ids)
+    if claimed:
+        tasks.add_task(ts.draft_emails, user.id, claimed)
+    return {"drafting": claimed}
 
 
 @router.post("/ingest/now", status_code=202)
