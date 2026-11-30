@@ -35,10 +35,20 @@ def classify(state: EmailState) -> dict:
     return {"category": result.category, "reason": result.reason}
 
 
+def clean_draft(text: str) -> str:
+    """The model sometimes writes 'Subject: Re: ...' first; the reply's subject is set by
+    gmail_client, so that line would only end up in the body."""
+    text = text.strip()
+    first, _, rest = text.partition("\n")
+    if first.lower().startswith("subject:"):
+        text = rest.lstrip()
+    return text
+
+
 def make_drafter(name: str, instruction: str):
     def node(state: EmailState) -> dict:
         msg = llm.invoke([("system", get_prompt_text(name, instruction)), ("human", email_text(state))])
-        return {"draft": msg.content}
+        return {"draft": clean_draft(msg.content)}
     return node
 
 

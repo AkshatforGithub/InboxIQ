@@ -1,0 +1,19 @@
+# Wakes the Render free instance and polls every user's inbox.
+# Repo secrets: POLL_URL (https://<api>.onrender.com/internal/poll) and CRON_SECRET.
+# GitHub may run scheduled jobs a few minutes late; that is fine for email triage.
+name: poll-inboxes
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+jobs:
+  poll:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Trigger poll
+        run: |
+          curl -sS --fail --retry 3 --retry-delay 20 --max-time 90 \
+            -X POST "${{ secrets.POLL_URL }}" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"

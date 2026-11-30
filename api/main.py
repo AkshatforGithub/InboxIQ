@@ -4,7 +4,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from api import config
-from api.routes import auth, emails, settings
+from api.routes import auth, emails, internal, settings
 
 logging.basicConfig(level=logging.INFO)
 app = FastAPI(title="InboxIQ")
@@ -27,6 +27,7 @@ async def origin_check(request: Request, call_next):
 app.include_router(auth.router)
 app.include_router(emails.router)
 app.include_router(settings.router)
+app.include_router(internal.router)
 
 
 @app.get("/healthz")
