@@ -36,7 +36,7 @@
 }
 .draft:focus { outline: none; border-color: var(--rule-strong); box-shadow: 0 0 0 3px rgb(168 75 37 / 0.12); }
 .actions { display: flex; align-items: center; gap: 10px; max-width: var(--measure); }
-.actions :global(.btn-primary) kbd { background: transparent; color: var(--accent-ink); border-color: rgb(255 247 238 / 0.4); }
+.actions :global(.btn) kbd { margin-left: 2px; }
 .spacer { flex: 1; }
 .hint { font-size: var(--text-xs); }
 .note { font-family: var(--font-display); font-style: italic; font-size: var(--text-md); padding-top: 24px; }

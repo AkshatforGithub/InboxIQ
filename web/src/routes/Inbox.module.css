@@ -26,7 +26,14 @@
 .listBar :global(.btn) { height: 30px; font-size: var(--text-xs); }
 .barSpacer { flex: 1; }
 .selectAll { width: 15px; height: 15px; margin: 0 4px 0 0; accent-color: var(--accent); cursor: pointer; }
-.detailPane { min-height: 0; overflow-y: auto; position: relative; background: var(--surface); }
+.detailPane {
+  min-height: 0;
+  overflow-y: auto;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+}
 .blank { padding: 96px 48px; display: flex; flex-direction: column; gap: 8px; }
 .blankTitle {
   font-family: var(--font-display);
@@ -34,10 +41,8 @@
   font-variation-settings: "opsz" 72;
   font-size: var(--text-xl);
 }
-.keys { padding: 0 48px 32px; font-size: var(--text-xs); }
 
 @media (max-width: 900px) {
   .panes { grid-template-columns: 1fr; grid-template-rows: minmax(0, 40%) minmax(0, 1fr); }
   .listPane { border-right: 0; border-bottom: 1px solid var(--rule); }
-  .keys { display: none; }
-}
+  }

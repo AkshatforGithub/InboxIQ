@@ -8,6 +8,7 @@ import { EmailList } from "../components/EmailList";
 import { EmailDetail } from "../components/EmailDetail";
 import { Banner } from "../components/Banner";
 import { Toast, type ToastData } from "../components/Toast";
+import { Shortcuts } from "../components/Shortcuts";
 import s from "./Inbox.module.css";
 
 type Action = "approve" | "edit" | "reject";
@@ -177,31 +178,36 @@ export function Inbox() {
     onError: () => showToast("Couldn't check your inbox right now."),
   });
 
-  // Keyboard: j/k move, e edits, a approves, r rejects. Ignored while typing.
+  // Keyboard: ↑/↓ move, s selects, d drafts; in Pending e edits, a approves, r rejects.
+  // Ignored while typing (text fields), but not when a checkbox has focus.
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
       const el = ev.target as HTMLElement;
-      if (ev.metaKey || ev.ctrlKey || ev.altKey || el.closest("textarea, input, select")) return;
+      const typing = el.closest("textarea, select, [contenteditable]") ||
+        (el instanceof HTMLInputElement && !["checkbox", "radio"].includes(el.type));
+      if (ev.metaKey || ev.ctrlKey || ev.altKey || typing) return;
+      const key = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key;
       const idx = items.findIndex((e) => e.email_id === currentId);
-      if (ev.key === "j" || ev.key === "k") {
-        const n = items[ev.key === "j" ? idx + 1 : idx - 1];
+      if (key === "ArrowDown" || key === "ArrowUp") {
+        ev.preventDefault(); // don't scroll the page
+        const n = items[key === "ArrowDown" ? idx + 1 : idx - 1];
         if (n) {
           setSelected(n.email_id);
           document.querySelector(`[data-row="${CSS.escape(n.email_id)}"]`)?.scrollIntoView({ block: "nearest" });
         }
       } else if (tab === "inbox" && current) {
-        if (ev.key === "x" && DRAFTABLE.includes(current.status)) {
+        if (key === "s" && DRAFTABLE.includes(current.status)) {
           toggle(current.email_id, !checked.has(current.email_id));
-        } else if (ev.key === "d" && DRAFTABLE.includes(current.status)) {
+        } else if (key === "d" && DRAFTABLE.includes(current.status)) {
           draft.mutate([current.email_id]);
         }
       } else if (tab === "pending" && detail.data?.status === "pending") {
-        if (ev.key === "e") {
+        if (key === "e") {
           ev.preventDefault();
           draftRef.current?.focus();
-        } else if (ev.key === "a") {
+        } else if (key === "a") {
           decide("approve");
-        } else if (ev.key === "r") {
+        } else if (key === "r") {
           decide("reject");
         }
       }
@@ -328,15 +334,25 @@ export function Inbox() {
               </div>
             )
           )}
-          {tab === "inbox" && current && (
-            <p className={`${s.keys} muted`}>
-              <kbd>j</kbd> <kbd>k</kbd> move · <kbd>x</kbd> select · <kbd>d</kbd> draft a reply
-            </p>
-          )}
-          {tab === "pending" && current && (
-            <p className={`${s.keys} muted`}>
-              <kbd>j</kbd> <kbd>k</kbd> move · <kbd>e</kbd> edit · <kbd>a</kbd> approve · <kbd>r</kbd> reject
-            </p>
+          {current && (
+            <Shortcuts
+              items={[
+                { keys: ["↑", "↓"], label: "Previous / next" },
+                ...(tab === "inbox" && DRAFTABLE.includes(current.status)
+                  ? [
+                      { keys: ["S"], label: checked.has(current.email_id) ? "Unselect" : "Select" },
+                      { keys: ["D"], label: "Draft a reply" },
+                    ]
+                  : []),
+                ...(tab === "pending" && detail.data?.status === "pending"
+                  ? [
+                      { keys: ["E"], label: "Edit draft" },
+                      { keys: ["A"], label: "Approve" },
+                      { keys: ["R"], label: "Reject" },
+                    ]
+                  : []),
+              ]}
+            />
           )}
         </main>
       </div>
