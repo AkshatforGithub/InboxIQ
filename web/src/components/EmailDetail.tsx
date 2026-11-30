@@ -55,7 +55,10 @@ export const EmailDetail = forwardRef<HTMLTextAreaElement, Props>(function Email
         <section className={s.reply}>
           {email.reason && <p className={`${s.reason} muted`}>{email.reason}</p>}
           {email.status === "error" && (
-            <p className={s.errorNote}>The last attempt failed. You can try again.</p>
+            <p className={s.errorNote}>
+              The last attempt failed. You can try again.
+              {email.error && <span className={`${s.errorDetail} mono`}>{email.error}</span>}
+            </p>
           )}
           <div className={s.actions}>
             <button type="button" className="btn btn-primary" onClick={onDraft} disabled={email.status === "classifying"}>

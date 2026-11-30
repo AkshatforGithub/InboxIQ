@@ -180,10 +180,13 @@ def sync_inbox(db: Session, user: User) -> int:
                        .values(is_unread=EmailIndex.email_id.in_(unread or [""])))
             db.commit()
         known = set(db.scalars(select(EmailIndex.email_id)
-                               .where(EmailIndex.user_id == user.id, EmailIndex.email_id.in_(ids or [""]))))
+                               .where(EmailIndex.user_id == user.id, EmailIndex.email_id.in_(ids or [""]),
+                                      EmailIndex.body.is_not(None) | EmailIndex.status.not_in(DRAFTABLE))))
         fresh = [gmail_client.get_message(svc, i) for i in ids if i not in known]
     else:
-        known = set(db.scalars(select(EmailIndex.email_id).where(EmailIndex.user_id == user.id)))
+        known = set(db.scalars(select(EmailIndex.email_id)
+                               .where(EmailIndex.user_id == user.id,
+                                      EmailIndex.body.is_not(None) | EmailIndex.status.not_in(DRAFTABLE))))
         fresh = [e for e in sample_emails() if e["email_id"] not in known]
     if not fresh:
         return 0
@@ -200,12 +203,19 @@ def sync_inbox(db: Session, user: User) -> int:
     claimed = []
     for e in fresh:
         mode = auto_mode(e)
-        row = db.execute(insert(EmailIndex).values(
-            user_id=user.id, email_id=e["email_id"], gmail_thread_id=e["gmail_thread_id"],
-            message_id=e["message_id"], subject=e["subject"], sender=e["sender"], snippet=e["snippet"],
-            body=e["body"], received_at=e["received_at"], is_unread=e["is_unread"], automated=e["automated"],
-            status="drafting" if mode else "classifying",
-        ).on_conflict_do_nothing().returning(EmailIndex.email_id)).first()
+        values = dict(
+            gmail_thread_id=e["gmail_thread_id"], message_id=e["message_id"], subject=e["subject"],
+            sender=e["sender"], snippet=e["snippet"], body=e["body"], received_at=e["received_at"],
+            is_unread=e["is_unread"], automated=e["automated"],
+            status="drafting" if mode else "classifying", error=None,
+        )
+        stmt = insert(EmailIndex).values(user_id=user.id, email_id=e["email_id"], **values)
+        # Insert new mail; refill rows the old pipeline left without a body (and not yet decided).
+        stmt = stmt.on_conflict_do_update(
+            index_elements=["user_id", "email_id"], set_=values,
+            where=EmailIndex.body.is_(None) & EmailIndex.status.in_(DRAFTABLE),
+        )
+        row = db.execute(stmt.returning(EmailIndex.email_id)).first()
         if row:
             claimed.append((e, mode))
     db.commit()

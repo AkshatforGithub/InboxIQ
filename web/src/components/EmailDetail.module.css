@@ -54,3 +54,4 @@
 @media (max-width: 900px) { .detail { padding: 24px 20px 48px; } }
 .reason { font-size: var(--text-sm); font-style: italic; max-width: var(--measure); }
 .errorNote { color: var(--oxblood); font-size: var(--text-sm); }
+.errorDetail { display: block; margin-top: 4px; color: var(--ink-muted); font-size: 12px; overflow-wrap: anywhere; }
