@@ -46,11 +46,20 @@ def recent_ids(svc, days=7, max_results=50):
     return ids, unread
 
 
+NOREPLY = ("noreply", "no-reply", "donotreply", "do-not-reply", "notifications@", "notification@", "mailer-daemon")
+
+
 def _automated(h):
-    """Mailing lists, newsletters and auto-responders: never answer these automatically."""
+    """Newsletters, notifications, mailing lists and auto-responders.
+
+    These are never answered automatically, and are labelled without an LLM call.
+    """
     auto = h.get("auto-submitted", "no").lower()
     prec = h.get("precedence", "").lower()
-    return auto != "no" or prec in ("bulk", "list", "junk", "auto_reply") or "list-id" in h
+    sender = parseaddr(h.get("from", ""))[1].lower()
+    return (auto != "no" or prec in ("bulk", "list", "junk", "auto_reply")
+            or "list-id" in h or "list-unsubscribe" in h
+            or any(m in sender for m in NOREPLY))
 
 
 def get_message(svc, msg_id):

@@ -188,7 +188,8 @@ def sync_inbox(db: Session, user: User) -> int:
                                .where(EmailIndex.user_id == user.id,
                                       EmailIndex.body.is_not(None) | EmailIndex.status.not_in(DRAFTABLE))))
         fresh = [e for e in sample_emails() if e["email_id"] not in known]
-    if not fresh:
+    retry = _claim_failed(db, user)  # earlier classification failures (e.g. rate limits)
+    if not fresh and not retry:
         return 0
 
     watched = monitors(db, user)
@@ -220,7 +221,14 @@ def sync_inbox(db: Session, user: User) -> int:
             claimed.append((e, mode))
     db.commit()
 
-    to_classify = [e for e, mode in claimed if not mode]
+    to_classify = [e for e, mode in claimed if not mode] + retry
+    # Bulk mail (newsletters, notifications, no-reply senders) is labelled from its headers: no LLM call.
+    bulk = [e for e in to_classify if e["automated"]]
+    for e in bulk:
+        db.execute(update(EmailIndex).where(EmailIndex.user_id == user.id, EmailIndex.email_id == e["email_id"])
+                   .values(status="new", category="other", reason=BULK_REASON, error=None))
+    db.commit()
+    to_classify = [e for e in to_classify if not e["automated"]]
     with ThreadPoolExecutor(WORKERS) as pool:
         results = list(pool.map(lambda e: _safe(_classify, user, e), to_classify))
     for e, res in zip(to_classify, results):
@@ -234,7 +242,24 @@ def sync_inbox(db: Session, user: User) -> int:
         if mode:
             _run_graph(user.id, e["email_id"], auto_send=(mode == "send"))
     get_client().flush()
-    return len(claimed)
+    return len(claimed) + len(retry)
+
+
+BULK_REASON = "Newsletter, notification or no-reply sender."
+
+
+def _claim_failed(db: Session, user: User, limit: int = INBOX_MAX) -> list[dict]:
+    """Re-queue emails whose classification failed, so a later check fixes them on its own."""
+    rows = db.execute(update(EmailIndex)
+                      .where(EmailIndex.id.in_(
+                          select(EmailIndex.id).where(EmailIndex.user_id == user.id, EmailIndex.status == "error",
+                                                      EmailIndex.category.is_(None), EmailIndex.body.is_not(None))
+                          .limit(limit).scalar_subquery()))
+                      .values(status="classifying", error=None)
+                      .returning(EmailIndex.email_id, EmailIndex.sender, EmailIndex.subject,
+                                 EmailIndex.body, EmailIndex.automated)).all()
+    db.commit()
+    return [dict(r._mapping) for r in rows]
 
 
 def _safe(fn, *args):

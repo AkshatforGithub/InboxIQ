@@ -14,7 +14,11 @@ class Classification(BaseModel):
     reason: str
 
 
-classifier = llm.with_structured_output(Classification)
+# Sorting into five categories doesn't need the big model. A separate model also gets its own
+# Groq rate limit (limits are per model), so classifying doesn't eat the drafting budget.
+classify_llm = ChatGroq(model=os.getenv("GROQ_CLASSIFY_MODEL", "openai/gpt-oss-20b"), temperature=0)
+classifier = classify_llm.with_structured_output(Classification)
+CLASSIFY_CHARS = 1500  # the start of an email is enough to sort it; drafts still see the full body
 
 CLASSIFY_PROMPT = (
     "You triage emails for a small business. Classify into exactly one category: "
@@ -31,7 +35,8 @@ def email_text(state: EmailState) -> str:
 
 
 def classify(state: EmailState, config=None) -> dict:
-    result = classifier.invoke([("system", get_prompt_text("classify", CLASSIFY_PROMPT)), ("human", email_text(state))],
+    short = {**state, "body": state["body"][:CLASSIFY_CHARS]}
+    result = classifier.invoke([("system", get_prompt_text("classify", CLASSIFY_PROMPT)), ("human", email_text(short))],
                                config=config)
     return {"category": result.category, "reason": result.reason}
 

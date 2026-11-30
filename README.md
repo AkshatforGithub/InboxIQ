@@ -40,7 +40,7 @@ flowchart TD
 |---|---|---|
 | Graph size | 7 nodes, 5 categories | from the code |
 | LLM calls per email | 1 on the skipped path, 2 on the reply path | from the graph |
-| Model | `openai/gpt-oss-120b` on Groq, set with `GROQ_MODEL` | config |
+| Models | drafting: `openai/gpt-oss-120b` (`GROQ_MODEL`); sorting: `openai/gpt-oss-20b` (`GROQ_CLASSIFY_MODEL`), on Groq. Separate models have separate Groq rate limits | config |
 | Model price | $0.15 per 1M input tokens, $0.60 per 1M output tokens | Langfuse model definition |
 | Skipped-path trace | about 400 tokens, 0.7 to 2.8 s end to end | observed in Langfuse |
 | Estimated cost per email | about $0.0001 skipped, about $0.0003 with a draft | estimate from token counts, verify in Langfuse by client tag |
@@ -150,6 +150,7 @@ GitHub Actions (every 10 min) ──POST /internal/poll──► Render: wakes t
 
 - Polling, not push: new mail shows up within `POLL_MINUTES`. Gmail push (Pub/Sub `watch`) would make it instant.
 - The Inbox view covers the last 7 days, up to 50 emails (`INBOX_DAYS` and `INBOX_MAX` in `triage_service.py`). Each new email costs one classification call; drafts are written only on request or for monitored conversations.
+- Rate limits: bulk mail (newsletters, notifications, no-reply senders, detected from headers) is labelled without an LLM call, the classifier sees only the first 1,500 characters, and emails that failed to classify are retried on the next check. Sorting and drafting use different models, and Groq caps tokens per minute separately for each model.
 - Monitored conversations never auto-answer newsletters, auto-replies (`Auto-Submitted` or `Precedence` headers) or the user's own messages. Auto-sent replies carry `Auto-Submitted: auto-replied`, so other systems don't answer them back.
 - Prompts are fetched as plain text and not linked to generations, so Langfuse shows no per-prompt-version metrics.
 - `drafts.create` is not idempotent: a crash between the API call and the checkpoint could leave a duplicate draft.
