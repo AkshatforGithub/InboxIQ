@@ -1,0 +1,26 @@
+.toast {
+  position: fixed;
+  left: 24px;
+  bottom: 24px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  max-width: 420px;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  background: var(--ink);
+  color: var(--paper);
+  font-size: var(--text-sm);
+  box-shadow: 0 2px 8px rgb(42 33 28 / 0.16);
+}
+.undo {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: #F2C9A8;
+  font: 500 var(--text-sm) var(--font-body);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}

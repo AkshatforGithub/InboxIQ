@@ -1,0 +1,16 @@
+langgraph
+langchain-groq
+langfuse
+python-dotenv
+pydantic
+google-api-python-client
+google-auth-oauthlib
+fastapi
+uvicorn[standard]
+sqlalchemy
+psycopg[binary,pool]
+langgraph-checkpoint-postgres
+alembic
+apscheduler
+itsdangerous
+cryptography

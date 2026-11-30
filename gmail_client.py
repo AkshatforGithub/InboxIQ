@@ -1,31 +1,16 @@
-import base64, os
-from functools import lru_cache
+"""Gmail access for one user. The caller builds the service from that user's credentials.
+
+Reads use gmail.readonly; drafts and sends use gmail.compose. send_reply is only called by
+the auto-reply node, for users who turned auto-reply on.
+"""
+import base64
 from email.message import EmailMessage
 from email.utils import parseaddr
-from google.auth.transport.requests import Request
-from google.oauth2.credentials import Credentials
-from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
 
-SCOPES = [
-    "https://www.googleapis.com/auth/gmail.readonly",
-    "https://www.googleapis.com/auth/gmail.compose",
-]
 
-
-@lru_cache(maxsize=1)
-def service():
-    creds = None
-    if os.path.exists("token.json"):
-        creds = Credentials.from_authorized_user_file("token.json", SCOPES)
-    if not creds or not creds.valid:
-        if creds and creds.expired and creds.refresh_token:
-            creds.refresh(Request())
-        else:
-            flow = InstalledAppFlow.from_client_secrets_file("credentials.json", SCOPES)
-            creds = flow.run_local_server(port=0)
-        open("token.json", "w").write(creds.to_json())
-    return build("gmail", "v1", credentials=creds)
+def service_for(creds):
+    return build("gmail", "v1", credentials=creds, cache_discovery=False)
 
 
 def _body(payload):
@@ -39,8 +24,7 @@ def _body(payload):
     return ""
 
 
-def fetch_unread(max_results=10, query="is:unread in:inbox"):
-    svc = service()
+def fetch_unread(svc, max_results=10, query="is:unread in:inbox newer_than:2d"):
     refs = svc.users().messages().list(userId="me", q=query, maxResults=max_results).execute()
     out = []
     for m in refs.get("messages", []):
@@ -57,7 +41,7 @@ def fetch_unread(max_results=10, query="is:unread in:inbox"):
     return out
 
 
-def create_draft(state):
+def _reply_message(state, text):
     msg = EmailMessage()
     msg["To"] = parseaddr(state["sender"])[1]
     subj = state["subject"]
@@ -65,7 +49,16 @@ def create_draft(state):
     if state.get("message_id"):
         msg["In-Reply-To"] = state["message_id"]
         msg["References"] = state["message_id"]
-    msg.set_content(state["final_draft"])
+    msg.set_content(text)
     raw = base64.urlsafe_b64encode(msg.as_bytes()).decode()
-    body = {"message": {"raw": raw, "threadId": state["gmail_thread_id"]}}
-    return service().users().drafts().create(userId="me", body=body).execute()["id"]
+    return {"raw": raw, "threadId": state["gmail_thread_id"]}
+
+
+def create_draft(svc, state):
+    body = {"message": _reply_message(state, state["final_draft"])}
+    return svc.users().drafts().create(userId="me", body=body).execute()["id"]
+
+
+def send_reply(svc, state):
+    body = _reply_message(state, state["draft"])
+    return svc.users().messages().send(userId="me", body=body).execute()["id"]

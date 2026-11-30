@@ -1,32 +1,37 @@
 # InboxIQ: approval-gated email triage agent
 
-An email triage agent built with LangGraph and Langfuse. It reads emails, classifies them, drafts replies for the ones that need one, and pauses for a human to approve, edit or reject before anything is saved. The code has no send call: the only write to Gmail is creating a draft.
+An email triage agent built with LangGraph and Langfuse, served as a multi-user web app. People sign in with Google, and the inbox they sign in with is monitored. InboxIQ classifies new mail and drafts replies for the emails that need one. It then pauses so the user can approve, edit or reject each draft in a web dashboard. By default nothing is sent: an approved reply becomes a Gmail draft. Users can opt in to **auto-reply** for chosen categories, and replies in those categories are sent without review.
 
 ## Architecture
 
 ```mermaid
 flowchart TD
-    CLI["cli.py<br/>ingest / status / review"] --> SRC["Source<br/>Gmail unread (read-only) or emails.json"]
+    WEB["React dashboard (web/)<br/>FastAPI (api/)"] --> SRC["Source per user<br/>Gmail unread or emails.json (dev)"]
+    WK["worker: polls each user"] --> SRC
     SRC --> CLS["classify<br/>structured output, temperature 0"]
     CLS --> RT{"route"}
     RT -->|support| DS["draft_support"]
     RT -->|invoice| DI["draft_invoice"]
     RT -->|lead| DL["draft_lead"]
     RT -->|"spam / other"| NA["no_action<br/>status: skipped"]
-    DS --> AP["approval<br/>interrupt(): graph pauses"]
-    DI --> AP
-    DL --> AP
+    DS --> AR{"auto-reply on<br/>for this category?"}
+    DI --> AR
+    DL --> AR
+    AR -->|no| AP["approval<br/>interrupt(): graph pauses"]
+    AR -->|yes| SR["send_reply<br/>atomic claim, then messages.send"]
+    SR --> DONE
     AP -->|"approve / edit"| SD["save_draft<br/>Gmail drafts.create"]
     AP -->|reject| REJ(["END: rejected"])
     SD --> DONE(["END"])
     NA --> DONE
-    CK[("SQLite checkpointer<br/>thread_id = email id")] -.->|"state saved after every step"| AP
+    CK[("Postgres checkpointer<br/>thread_id = user_id:email_id")] -.->|"state saved after every step"| AP
     LF["Langfuse<br/>traces, prompts, scores, cost"] -.-> CLS
 ```
 
 - **State:** one typed dict shared by all nodes (email fields, category, reason, draft, status, final draft, Gmail ids). Nodes return only the keys they change.
 - **Routing:** a plain Python function picks the branch from the classifier's category, so control flow is code and not model output.
-- **Pause and resume:** `interrupt()` stops the graph and the checkpointer saves its state. `review` resumes it later with the human's decision.
+- **Pause and resume:** `interrupt()` stops the graph and the checkpointer saves its state. The dashboard (or `cli.py review`) resumes it later with the human's decision.
+- **Per-user settings** (Gmail service, auto-reply categories) go in `config["configurable"]`, not in state, so they never reach checkpoints.
 - **Observability:** one Langfuse trace per email, grouped by session and tagged by client. Prompts are fetched from Langfuse at runtime, and each decision is logged as a `human_decision` score.
 
 ## Metrics
@@ -45,62 +50,89 @@ The prompt fix: a "charged twice" complaint was classified as `invoice`, and a t
 
 ## Project layout
 
-state.py typed state
-nodes.py classifier and drafting nodes
-approval.py interrupt node (approve / edit / reject)
-save_draft.py creates the Gmail draft after approval
-graph.py graph wiring, accepts a checkpointer
-gmail_client.py read-only fetch and drafts.create
-prompts.py Langfuse prompt fetch with in-code fallback
-cli.py ingest, status, review
-emails.json sample emails for testing without Gmail
+```
+state.py            typed state
+nodes.py            classifier and drafting nodes
+approval.py         interrupt node (approve / edit / reject)
+save_draft.py       creates the Gmail draft after approval
+send_reply.py       auto-reply node (opt-in), guarded by an atomic DB claim
+graph.py            graph wiring, accepts a checkpointer
+gmail_client.py     per-user Gmail: fetch, drafts.create, messages.send
+prompts.py          Langfuse prompt fetch with in-code fallback
+triage_service.py   ingest / list / decide, shared by API, worker and CLI
+cli.py              terminal front end (dev user by default)
+api/                FastAPI app: Google sign-in, sessions, emails, settings, worker
+alembic/            database migrations
+web/                React dashboard (Vite + TypeScript)
+emails.json         sample inbox for the dev user
+```
 
 
 ## Setup
 
 ```bash
-git clone https://github.com/AkshatforGithub/InboxIQ.git
-cd InboxIQ
 python3 -m venv .venv && source .venv/bin/activate
-pip install langgraph langchain-groq python-dotenv pydantic langgraph-checkpoint-sqlite \
-    langfuse google-api-python-client google-auth-oauthlib
-cp .env.example .env   # then fill in your own values
+pip install -r requirements.txt
+cp .env.example .env           # fill in keys; the file explains how to generate secrets
+docker compose up -d           # Postgres on localhost:5433
+alembic upgrade head
+cd web && npm install && cd ..
 ```
 
-`.env` variables: `GROQ_API_KEY`, `GROQ_MODEL`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_HOST`, `CLIENT_NAME`.
+### Google OAuth (private beta, up to 100 users)
 
-For Gmail, create an OAuth client (Desktop app) in Google Cloud, enable the Gmail API, and save the JSON as `credentials.json`. Use a test account. The first run opens a browser for login, and in Testing mode the token expires after about 7 days.
+1. In Google Cloud, enable the Gmail API and create an OAuth client of type **Web application**.
+2. Add `http://localhost:5173/auth/google/callback` as an authorized redirect URI (use your real domain in production). Put the client id and secret in `.env`.
+3. On the OAuth consent screen, choose External and add these scopes: `openid`, `userinfo.email`, `userinfo.profile`, `gmail.readonly`, `gmail.compose`.
+4. Choose a publishing status:
+   - **Testing:** you add each beta user under Test users. Their sign-in expires every 7 days.
+   - **In production, unverified:** anyone can sign in after clicking past Google's "hasn't verified this app" screen. Google caps an unverified app at 100 users in total.
+
+   `BETA_USER_LIMIT` puts sign-ups past the cap on a waitlist instead of failing. Lifting Google's cap requires app verification plus a CASA security assessment, because `gmail.readonly` and `gmail.compose` are restricted scopes.
 
 For cost to show in Langfuse, add a model definition for your model under Settings, then Models.
 
-## Usage
+## Running
 
 ```bash
-python cli.py ingest              # run sample emails
-python cli.py ingest --gmail      # fetch unread Gmail
-python cli.py status              # new, pending approval, skipped, approved, ...
-python cli.py review              # approve, edit, reject or skip pending drafts
-CLIENT_NAME=clientB python cli.py ingest   # tag traces for per-client cost
+uvicorn api.main:app --port 8001 --reload   # API
+python -m api.worker                        # polls every user's inbox every POLL_MINUTES
+cd web && npm run dev                       # http://localhost:5173 (proxies /api and /auth to :8001)
+```
+
+With `DEV_LOGIN=1`, the sign-in page shows "Use the sample inbox", which logs in as a dev user whose inbox is `emails.json`. That user needs no Google setup.
+
+The CLI acts on the same database:
+
+```bash
+python cli.py ingest                       # dev user, emails.json
+python cli.py status
+python cli.py review
+python cli.py --user you@gmail.com status  # a user who signed in through the web app
 ```
 
 ## Design decisions
 
 - **Router plus small prompts** instead of one large prompt: each branch has its own guardrails (no refund promises, no prices, no payment confirmations).
 - **`interrupt()` instead of polling:** nothing runs while a human decides, and the checkpointer holds the state.
-- **SQLite checkpointer:** simple for local use. It is passed to `compile()`, so a Postgres saver can replace it without touching the graph.
-- **Idempotency:** the Gmail message id is the `thread_id`, and `ingest` skips ids that already have saved state.
+- **Postgres checkpointer:** `PostgresSaver` is passed to `compile()`; the graph did not change when SQLite was swapped out.
+- **Idempotency:** `email_index` has a unique `(user_id, email_id)` row that is claimed before the graph runs, so the worker and "Check now" never process the same email twice. A failed run is marked `error` and retried on the next poll.
+- **Auto-reply is opt-in per category.** A double send is worse than a duplicate draft, so `send_reply` atomically claims the row (`status -> sending`) before calling Gmail. Invoice is off by default.
+- **No second consent for sending:** `gmail.compose` already allows `messages.send`, because Google has no draft-only scope. The app gates sending itself: it only sends for users who turned auto-reply on and confirmed it.
 - **Fallback prompts:** if Langfuse is unreachable or a prompt is missing, the in-code text is used, and it is created in Langfuse the first time.
 - **Skipped list:** spam and other emails stay visible in `status`, so a wrongly dropped email can be noticed.
 
 ## Security
 
 - Emails are untrusted text. The classifier outputs a fixed category, the drafting nodes have no tools, and a human approves before anything is saved.
-- Scopes are Gmail read-only and compose. Google has no draft-only scope, so the code enforces it: `grep -n send gmail_client.py` returns nothing.
+- Scopes are Gmail read-only and compose. `messages.send` is called in exactly one place (`send_reply.py`), which is reachable only when the user has turned on auto-reply for that category.
+- Refresh tokens are encrypted at rest (Fernet, `TOKEN_ENC_KEY`). Sessions are signed httpOnly cookies, and state-changing requests must come from `FRONTEND_URL`. Every query is scoped to the signed-in user.
 - With Gmail, email content ends up in Langfuse traces. Use a test account or mask inputs before real use.
 
 ## Known limits
 
-- `thread_id` is the email id, so `CLIENT_NAME` only tags traces and does not separate state per client.
+- Polling, not push: new mail shows up within `POLL_MINUTES`. Gmail push (Pub/Sub `watch`) would make it instant.
+- Only unread mail from the last two days is fetched, so a new user's whole backlog is not drafted.
 - Prompts are fetched as plain text and not linked to generations, so Langfuse shows no per-prompt-version metrics.
 - `drafts.create` is not idempotent: a crash between the API call and the checkpoint could leave a duplicate draft.
 .

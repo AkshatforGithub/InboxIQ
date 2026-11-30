@@ -1,0 +1,77 @@
+import logging
+import threading
+from typing import Literal
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+from api.db import get_db, session_scope
+from api.gmail_auth import ReconnectNeeded
+from api.models import User
+from api.session import current_user
+import triage_service as ts
+
+router = APIRouter(prefix="/api")
+log = logging.getLogger("api")
+_running: set[int] = set()
+_lock = threading.Lock()
+
+
+def run_ingest(user_id: int):
+    """Background ingest; at most one run per user per process."""
+    with _lock:
+        if user_id in _running:
+            return
+        _running.add(user_id)
+    try:
+        with session_scope() as db:
+            ts.ingest_for_user(db, db.get(User, user_id))
+    except ReconnectNeeded:
+        pass
+    except Exception:
+        log.exception("ingest failed for user %s", user_id)
+    finally:
+        with _lock:
+            _running.discard(user_id)
+
+
+@router.get("/emails")
+def emails(tab: Literal["pending", "sent", "history", "skipped"] = "pending",
+           user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return {"items": ts.list_emails(db, user, tab), "counts": ts.counts(db, user),
+            "checking": user.id in _running}
+
+
+@router.get("/emails/{email_id}")
+def email(email_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    data = ts.get_email(db, user, email_id)
+    if data is None:
+        raise HTTPException(404)
+    return data
+
+
+class Decision(BaseModel):
+    action: Literal["approve", "edit", "reject"]
+    draft: str | None = None
+
+
+@router.post("/emails/{email_id}/decision")
+def decide(email_id: str, body: Decision, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    if body.action == "edit" and not (body.draft or "").strip():
+        raise HTTPException(422, "edited draft is empty")
+    try:
+        data = ts.decide(db, user, email_id, body.action, body.draft)
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    except ReconnectNeeded:
+        raise HTTPException(409, "needs_reconnect")
+    if data is None:
+        raise HTTPException(404)
+    return data
+
+
+@router.post("/ingest/now", status_code=202)
+def ingest_now(tasks: BackgroundTasks, user: User = Depends(current_user)):
+    if user.credentials and user.credentials.needs_reconnect:
+        raise HTTPException(409, "needs_reconnect")
+    tasks.add_task(run_ingest, user.id)
+    return {"started": True}

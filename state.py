@@ -8,8 +8,12 @@ class EmailState(TypedDict, total=False):
     sender: str
     subject: str
     body: str
+    gmail_thread_id: str
+    message_id: str
     category: str
     reason: str
     draft: str
     status: str
     final_draft: str
+    draft_id: str
+    sent_message_id: str

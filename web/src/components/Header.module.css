@@ -1,0 +1,25 @@
+.header {
+  height: var(--header-h);
+  display: flex;
+  align-items: center;
+  gap: 32px;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--paper);
+}
+.wordmark {
+  font-family: var(--font-display);
+  font-variation-settings: "opsz" 144;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  text-decoration: none;
+}
+.wordmark:hover { color: var(--ink); }
+.middle { flex: 1; display: flex; align-items: stretch; height: 100%; }
+.nav { display: flex; align-items: center; gap: 20px; }
+.nav a { color: var(--ink-muted); text-decoration: none; font-weight: 500; }
+.nav a:hover, .nav a.active { color: var(--ink); }
+.email { font-size: var(--text-xs); }
+@media (max-width: 760px) { .email { display: none; } }

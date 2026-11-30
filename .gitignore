@@ -1,6 +1,9 @@
 # Secrets
 .env
+.env.*
+!.env.example
 credentials.json
+client_secret*.json
 token.json
 
 # Python
@@ -8,9 +11,17 @@ token.json
 __pycache__/
 *.pyc
 
-# Local state (Stage 3 checkpoint DB)
+# Local state (old SQLite checkpoint DB; Postgres data lives in a Docker volume)
 *.db
 *.sqlite
+
+# Frontend (web/)
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Logs
+*.log
 
 # Editor / OS
 .vscode/

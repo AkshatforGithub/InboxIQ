@@ -1,0 +1,11 @@
+.banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  background: var(--sand);
+  border-bottom: 1px solid var(--rule);
+  font-size: var(--text-sm);
+}
+.banner[data-tone="error"] { color: var(--oxblood); }

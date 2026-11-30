@@ -1,0 +1,29 @@
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
+
+DATABASE_URL = os.getenv("DATABASE_URL", "postgresql+psycopg://inboxiq:inboxiq@localhost:5433/inboxiq")
+GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
+GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "")
+OAUTH_REDIRECT_URL = os.getenv("OAUTH_REDIRECT_URL", "http://localhost:5173/auth/google/callback")
+FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173").rstrip("/")
+SESSION_SECRET = os.getenv("SESSION_SECRET", "")
+TOKEN_ENC_KEY = os.getenv("TOKEN_ENC_KEY", "")
+POLL_MINUTES = int(os.getenv("POLL_MINUTES", "5"))
+BETA_USER_LIMIT = int(os.getenv("BETA_USER_LIMIT", "100"))
+DEV_LOGIN = os.getenv("DEV_LOGIN", "0") == "1"
+
+GMAIL_READ = "https://www.googleapis.com/auth/gmail.readonly"
+GMAIL_COMPOSE = "https://www.googleapis.com/auth/gmail.compose"
+BASE_SCOPES = ["openid", "https://www.googleapis.com/auth/userinfo.email",
+               "https://www.googleapis.com/auth/userinfo.profile", GMAIL_READ, GMAIL_COMPOSE]
+
+DRAFT_CATEGORIES = ("support", "invoice", "lead")
+DEFAULT_AUTO_CATEGORIES = ["support", "lead"]
+
+if OAUTH_REDIRECT_URL.startswith("http://localhost"):
+    os.environ.setdefault("OAUTHLIB_INSECURE_TRANSPORT", "1")  # local dev over http
+# Google returns previously granted scopes too (include_granted_scopes), which oauthlib
+# would otherwise treat as an error.
+os.environ.setdefault("OAUTHLIB_RELAX_TOKEN_SCOPE", "1")

@@ -1,0 +1,33 @@
+/* InboxIQ design tokens. Warm paper, ink, one terracotta accent.
+   Every text pair here meets WCAG AA (checked with a contrast script). */
+:root {
+  --paper: #F6EFE4;
+  --surface: #FFFAF3;
+  --ink: #2A211C;
+  --ink-muted: #675B51;
+  --rule: #E3D6C3;
+  --rule-strong: #D3C2AA;
+  --accent: #A84B25;
+  --accent-hover: #933F1D;
+  --accent-ink: #FFF7EE;
+  --olive: #5F6B3A;
+  --amber: #B9832B; /* status dots only, not text */
+  --oxblood: #8C2F2B;
+  --sand: #EADFCD;
+
+  --font-display: "Fraunces Variable", Georgia, "Times New Roman", serif;
+  --font-body: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+
+  --text-xs: 13px;
+  --text-sm: 15px;
+  --text-md: 17px;
+  --text-lg: 22px;
+  --text-xl: 30px;
+  --text-2xl: 40px;
+
+  --radius: 5px;
+  --measure: 68ch;
+  --header-h: 60px;
+  --ease: 120ms ease-out;
+}
