@@ -3,6 +3,11 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+# Values pasted into hosting dashboards often carry a trailing newline or space; strip them all.
+for _k, _v in list(os.environ.items()):
+    if _v != _v.strip():
+        os.environ[_k] = _v.strip()
+
 DATABASE_URL = os.getenv("DATABASE_URL", "postgresql+psycopg://inboxiq:inboxiq@localhost:5433/inboxiq")
 # Hosted providers (Neon, Render) hand out postgres:// or postgresql:// URLs; use the psycopg 3 driver.
 for _prefix in ("postgres://", "postgresql://"):

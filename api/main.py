@@ -6,8 +6,19 @@ from fastapi.responses import JSONResponse
 from api import config
 from api.routes import auth, emails, internal, settings
 
+from contextlib import asynccontextmanager
+from api.db import warm_checkpointer
+
 logging.basicConfig(level=logging.INFO)
-app = FastAPI(title="InboxIQ")
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    warm_checkpointer()
+    yield
+
+
+app = FastAPI(title="InboxIQ", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=[config.FRONTEND_URL], allow_credentials=True,
                    allow_methods=["*"], allow_headers=["*"])
 

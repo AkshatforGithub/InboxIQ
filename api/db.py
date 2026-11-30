@@ -1,3 +1,5 @@
+import logging
+import threading
 from contextlib import contextmanager
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, Session
@@ -33,18 +35,34 @@ def session_scope() -> Session:
 
 _pool = None
 _saver = None
+_lock = threading.Lock()
+log = logging.getLogger("db")
 
 
 def checkpointer() -> PostgresSaver:
     """One PostgresSaver per process, backed by a psycopg pool (thread-safe)."""
     global _pool, _saver
     if _saver is None:
-        _pool = ConnectionPool(
-            DATABASE_URL.replace("postgresql+psycopg://", "postgresql://"),
-            max_size=10,
-            kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row},
-            open=True,
-        )
-        _saver = PostgresSaver(_pool)
-        _saver.setup()
+        with _lock:
+            if _saver is None:
+                pool = ConnectionPool(
+                    DATABASE_URL.replace("postgresql+psycopg://", "postgresql://"),
+                    min_size=1,
+                    max_size=10,
+                    timeout=15,
+                    kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row},
+                    open=True,
+                )
+                saver = PostgresSaver(pool)
+                saver.setup()
+                _pool, _saver = pool, saver
     return _saver
+
+
+def warm_checkpointer() -> None:
+    """Connect and create the checkpoint tables at startup, so problems show in the boot log."""
+    try:
+        checkpointer()
+        log.info("checkpointer ready")
+    except Exception:
+        log.exception("checkpointer setup failed; drafting will not work until this is fixed")

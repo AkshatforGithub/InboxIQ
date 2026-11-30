@@ -214,8 +214,8 @@ def sync_inbox(db: Session, user: User) -> int:
     with ThreadPoolExecutor(WORKERS) as pool:
         results = list(pool.map(lambda e: _safe(_classify, user, e), to_classify))
     for e, res in zip(to_classify, results):
-        values = ({"status": "new", "category": res["category"], "reason": res["reason"], "trace_id": res["trace_id"]}
-                  if res else {"status": "error", "error": "classification failed"})
+        values = ({"status": "error", "error": res["error"]} if "error" in res else
+                  {"status": "new", "category": res["category"], "reason": res["reason"], "trace_id": res["trace_id"]})
         db.execute(update(EmailIndex).where(EmailIndex.user_id == user.id, EmailIndex.email_id == e["email_id"])
                    .values(**values))
     db.commit()
@@ -230,9 +230,9 @@ def sync_inbox(db: Session, user: User) -> int:
 def _safe(fn, *args):
     try:
         return fn(*args)
-    except Exception:
+    except Exception as exc:
         log.exception("%s failed", fn.__name__)
-        return None
+        return {"error": f"{type(exc).__name__}: {exc}"[:500]}
 
 
 def mark_drafting(db: Session, user: User, email_ids: list[str]) -> list[str]:
@@ -285,7 +285,10 @@ def get_email(db: Session, user: User, email_id: str) -> dict | None:
     row = _row(db, user, email_id)
     if row is None:
         return None
-    v = graph().get_state({"configurable": {"thread_id": thread_id(user, email_id)}}).values
+    v = {}
+    # Inbox emails have no graph run yet: don't touch the checkpointer just to show them.
+    if row.status not in TABS["inbox"] or row.body is None:
+        v = graph().get_state({"configurable": {"thread_id": thread_id(user, email_id)}}).values
     return {**serialize(row, monitors(db, user)), "body": row.body if row.body is not None else v.get("body", ""),
             "draft": v.get("draft", ""), "final_draft": v.get("final_draft", ""), "error": row.error}
 

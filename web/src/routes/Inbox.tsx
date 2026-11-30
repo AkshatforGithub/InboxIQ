@@ -222,7 +222,7 @@ export function Inbox() {
             flush();
             setSelected(null);
             setChecked(new Set());
-            setParams(t === "pending" ? {} : { tab: t });
+            setParams(t === "inbox" ? {} : { tab: t });
           }}
         />
       </Header>
@@ -292,7 +292,21 @@ export function Inbox() {
         </aside>
 
         <main className={s.detailPane}>
-          {detail.data && current ? (
+          {current && detail.isError ? (
+            <div className={s.blank}>
+              <p className={s.blankTitle}>This email couldn't be opened.</p>
+              <p className="muted">
+                The server didn't respond in time. Try again in a moment.{" "}
+                <button type="button" className="btn btn-quiet" onClick={() => detail.refetch()}>
+                  Retry
+                </button>
+              </p>
+            </div>
+          ) : current && detail.isPending ? (
+            <div className={s.blank}>
+              <p className="muted">Opening…</p>
+            </div>
+          ) : detail.data && current ? (
             <EmailDetail
               ref={draftRef}
               email={detail.data}
