@@ -111,6 +111,23 @@ python cli.py review
 python cli.py --user you@gmail.com status  # a user who signed in through the web app
 ```
 
+## Deployment
+
+```
+browser ──► Vercel (web/, inboxiq-gamma.vercel.app) ──/api, /auth──► Render (FastAPI) ──► Neon Postgres
+GitHub Actions (every 10 min) ──POST /internal/poll──► Render: wakes the free instance, polls all inboxes
+```
+
+- **Frontend:** a Vercel project with root `web/`, deployed on every push to `main`. `web/vercel.json` forwards `/api` and `/auth` to the API, so the browser only ever talks to the Vercel domain and session cookies stay first-party.
+- **Database:** a Neon project. Use its **direct** (non-pooler) connection string as `DATABASE_URL`.
+- **API:** on Render, choose New → Blueprint and pick this repo. `render.yaml` creates `inboxiq-api`.
+  - Set the `sync: false` variables, with `FRONTEND_URL=https://inboxiq-gamma.vercel.app` and `OAUTH_REDIRECT_URL=https://inboxiq-gamma.vercel.app/auth/google/callback`.
+  - Generate a new `TOKEN_ENC_KEY` and `CRON_SECRET` for production. Never change `TOKEN_ENC_KEY` afterwards, or stored Gmail tokens become unreadable.
+  - Migrations run on every start.
+  - If Render names the service something other than `inboxiq-api`, update the two URLs in `web/vercel.json`.
+- **Polling:** add the repo secrets `POLL_URL` (`https://inboxiq-api-flep.onrender.com/internal/poll`) and `CRON_SECRET`. On a paid Render plan, a background worker running `python -m api.worker` can replace the scheduled workflow.
+- **Google:** add `https://inboxiq-gamma.vercel.app/auth/google/callback` as an authorized redirect URI on the OAuth client.
+
 ## Design decisions
 
 - **Router plus small prompts** instead of one large prompt: each branch has its own guardrails (no refund promises, no prices, no payment confirmations).
