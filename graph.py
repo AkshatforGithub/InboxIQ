@@ -29,6 +29,8 @@ def after_draft(state: EmailState, config: RunnableConfig) -> str:
 
 
 def after_approval(state: EmailState) -> str:
+    if state["status"] == "revised":
+        return "approval"
     return "save_draft" if state["status"] in ("approved", "edited") else "done"
 
 
@@ -50,7 +52,8 @@ def build_graph(checkpointer=None):
     g.add_conditional_edges("classify", route, branches)
     for n in ("support", "invoice", "lead", "general"):
         g.add_conditional_edges(n, after_draft, {"send_reply": "send_reply", "approval": "approval"})
-    g.add_conditional_edges("approval", after_approval, {"save_draft": "save_draft", "done": END})
+    g.add_conditional_edges("approval", after_approval, {"save_draft": "save_draft", "approval": "approval",
+                                                     "done": END})
     g.add_edge("save_draft", END)
     g.add_edge("send_reply", END)
     g.add_edge("no_action", END)

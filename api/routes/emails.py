@@ -1,7 +1,8 @@
 import logging
 import threading
+import time
 from typing import Literal
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from api.db import get_db, session_scope
@@ -68,6 +69,41 @@ def decide(email_id: str, body: Decision, user: User = Depends(current_user), db
         raise HTTPException(409, "needs_reconnect")
     if data is None:
         raise HTTPException(404)
+    return data
+
+
+REVISE_COOLDOWN = 15  # seconds between rewrite requests, per user
+_last_revise: dict[int, float] = {}
+
+
+class Revision(BaseModel):
+    instruction: str = Field(min_length=1, max_length=1000)
+    draft: str | None = Field(default=None, max_length=20000)  # unsaved edits to rewrite from
+
+
+@router.post("/emails/{email_id}/revise")
+def revise(email_id: str, body: Revision, response: Response, user: User = Depends(current_user),
+           db: Session = Depends(get_db)):
+    """Ask the model to rewrite a pending draft. Rate limited so one user can't flood the LLM."""
+    if not body.instruction.strip():
+        raise HTTPException(422, "instruction is empty")
+    with _lock:
+        wait = REVISE_COOLDOWN - (time.monotonic() - _last_revise.get(user.id, 0))
+        if wait > 0:
+            raise HTTPException(429, "cooldown", headers={"Retry-After": str(int(wait) + 1)})
+        _last_revise[user.id] = time.monotonic()
+    try:
+        data = ts.revise(db, user, email_id, body.instruction.strip(), body.draft)
+    except ts.RevisionLimit:
+        raise HTTPException(409, "revision_limit")
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    except Exception:
+        log.exception("revise failed user=%s email=%s", user.id, email_id)
+        raise HTTPException(503, "revise_failed")
+    if data is None:
+        raise HTTPException(404)
+    response.headers["Retry-After"] = str(REVISE_COOLDOWN)
     return data
 
 

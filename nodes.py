@@ -6,7 +6,18 @@ from state import Category, EmailState
 from prompts import get_prompt_text
 
 load_dotenv()
-llm = ChatGroq(model=os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"), temperature=0)
+LLM_TIMEOUT = float(os.getenv("GROQ_TIMEOUT_SECONDS", "30"))
+
+
+def _chat(model: str) -> ChatGroq:
+    return ChatGroq(model=model, temperature=0, request_timeout=LLM_TIMEOUT, max_retries=1)
+
+
+# Drafting model, with a smaller fallback if it errors, times out or is rate limited
+# (Groq limits are per model, so the fallback usually still has budget).
+primary_llm = _chat(os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"))
+fallback_llm = _chat(os.getenv("GROQ_FALLBACK_MODEL", "openai/gpt-oss-20b"))
+llm = primary_llm.with_fallbacks([fallback_llm])
 
 
 class Classification(BaseModel):
@@ -16,7 +27,7 @@ class Classification(BaseModel):
 
 # Sorting into five categories doesn't need the big model. A separate model also gets its own
 # Groq rate limit (limits are per model), so classifying doesn't eat the drafting budget.
-classify_llm = ChatGroq(model=os.getenv("GROQ_CLASSIFY_MODEL", "openai/gpt-oss-20b"), temperature=0)
+classify_llm = _chat(os.getenv("GROQ_CLASSIFY_MODEL", "openai/gpt-oss-20b"))
 classifier = classify_llm.with_structured_output(Classification)
 CLASSIFY_CHARS = 1500  # the start of an email is enough to sort it; drafts still see the full body
 
@@ -79,6 +90,23 @@ draft_general = make_drafter("draft_general",
     "is asked, keep the sender's tone, and do not invent facts, prices, dates or commitments; "
     "where details are missing, say you will follow up. Sign off with 'Best regards'."
 )
+
+
+REVISE_PROMPT = (
+    "You revise a draft email reply. Apply the user's requested changes to the current draft and "
+    "keep everything else as it is unless the change needs it. Do not invent facts, prices, dates "
+    "or commitments. Return only the revised reply text, with no subject line or commentary."
+)
+
+
+def revise_draft(state: EmailState, draft: str, instruction: str, config=None) -> str:
+    """Rewrite a pending draft from the user's instructions. Runs outside the graph, so a failed
+    call leaves the pending draft untouched."""
+    human = (f"{email_text(state)}\n\n--- Current draft ---\n{draft}"
+             f"\n\n--- Requested changes ---\n{instruction}")
+    msg = llm.invoke([("system", get_prompt_text("revise_draft", REVISE_PROMPT)), ("human", human)],
+                     config=config)
+    return clean_draft(msg.content)
 
 
 def no_action(state: EmailState) -> dict:

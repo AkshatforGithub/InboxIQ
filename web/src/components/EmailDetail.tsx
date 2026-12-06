@@ -1,6 +1,8 @@
-import { forwardRef, useEffect, useState } from "react";
-import { type EmailDetail as Detail, senderAddress, senderName } from "../api";
+import { forwardRef, useEffect, useRef, useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { ApiError, api, type EmailDetail as Detail, senderAddress, senderName } from "../api";
 import { CategoryMark } from "./CategoryMark";
+import { Spinner } from "./Loader";
 import { MonitorControl } from "./MonitorControl";
 import s from "./EmailDetail.module.css";
 
@@ -9,6 +11,35 @@ interface Props {
   dev: boolean;
   onDecide: (action: "approve" | "edit" | "reject", draft?: string) => void;
   onDraft: () => void;
+  asking: boolean;
+  onAsking: (open: boolean) => void;
+}
+
+const COOLDOWN_S = 15;
+// Shared across emails: the server limits rewrites per user, not per email.
+let cooldownUntil = 0;
+
+function useCooldown() {
+  const [left, setLeft] = useState(() => Math.max(0, Math.ceil((cooldownUntil - Date.now()) / 1000)));
+  useEffect(() => {
+    if (left <= 0) return;
+    const t = window.setTimeout(() => setLeft(Math.max(0, Math.ceil((cooldownUntil - Date.now()) / 1000))), 500);
+    return () => window.clearTimeout(t);
+  }, [left]);
+  const start = (seconds: number) => {
+    cooldownUntil = Date.now() + seconds * 1000;
+    setLeft(seconds);
+  };
+  return [left, start] as const;
+}
+
+function reviseError(err: unknown): string {
+  if (err instanceof ApiError) {
+    if (err.status === 429) return "You're asking a little fast. Wait a few seconds and try again.";
+    if (err.detail === "revision_limit") return "This draft has been rewritten 5 times. Edit it by hand, or discard it.";
+    if (err.status === 409) return "This draft is no longer pending.";
+  }
+  return "The model couldn't rewrite the draft just now. Your draft is unchanged; try again shortly.";
 }
 
 const OUTCOME: Record<string, (dev: boolean) => string> = {
@@ -16,15 +47,39 @@ const OUTCOME: Record<string, (dev: boolean) => string> = {
   edited: (dev) => (dev ? "Edited and approved." : "Edited, then saved to your Gmail drafts."),
   sent: () => "Sent automatically.",
   sending: () => "Sending…",
-  rejected: () => "Rejected. Nothing was saved.",
+  rejected: () => "Discarded. Nothing was saved.",
 };
 
 export const EmailDetail = forwardRef<HTMLTextAreaElement, Props>(function EmailDetail(
-  { email, dev, onDecide, onDraft },
+  { email, dev, onDecide, onDraft, asking, onAsking },
   draftRef,
 ) {
+  const qc = useQueryClient();
   const [draft, setDraft] = useState(email.draft);
   useEffect(() => setDraft(email.draft), [email.email_id, email.draft]);
+  const [instruction, setInstruction] = useState("");
+  const [cooldown, startCooldown] = useCooldown();
+  const askRef = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (asking) askRef.current?.focus();
+  }, [asking]);
+
+  const revise = useMutation({
+    mutationFn: () => api.revise(email.email_id, instruction.trim(), draft !== email.draft ? draft : undefined),
+    onSuccess: async () => {
+      startCooldown(COOLDOWN_S);
+      setInstruction("");
+      onAsking(false);
+      await qc.invalidateQueries({ queryKey: ["email", email.email_id] });
+      qc.invalidateQueries({ queryKey: ["emails"] });
+    },
+    onError: (err) => startCooldown(err instanceof ApiError && err.retryAfter ? err.retryAfter : 3),
+  });
+  // Clear stale errors when moving to another email.
+  const { reset } = revise;
+  useEffect(() => reset(), [email.email_id, reset]);
+  const canRevise = !!instruction.trim() && !revise.isPending && cooldown === 0;
+  const submitRevise = () => canRevise && revise.mutate();
   const pending = email.status === "pending";
   const changed = draft.trim() !== email.draft.trim();
   const when = new Date(email.received_at).toLocaleString([], {
@@ -86,12 +141,63 @@ export const EmailDetail = forwardRef<HTMLTextAreaElement, Props>(function Email
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => e.key === "Escape" && e.currentTarget.blur()}
             spellCheck
+            readOnly={revise.isPending}
+            aria-busy={revise.isPending}
           />
+          {asking && (
+            <div className={s.ask}>
+              <label htmlFor="ask" className={s.label}>
+                What should change?
+              </label>
+              <textarea
+                id="ask"
+                ref={askRef}
+                className={s.askInput}
+                value={instruction}
+                maxLength={1000}
+                placeholder="e.g. Make it shorter and more formal, and mention we reply within 24 hours."
+                onChange={(e) => setInstruction(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+                    e.preventDefault();
+                    submitRevise();
+                  } else if (e.key === "Escape" && !revise.isPending) {
+                    onAsking(false);
+                  }
+                }}
+                disabled={revise.isPending}
+              />
+              <div className={s.actions}>
+                <button type="button" className="btn btn-primary" onClick={submitRevise} disabled={!canRevise}>
+                  {revise.isPending ? (
+                    <>
+                      <Spinner /> Rewriting…
+                    </>
+                  ) : cooldown > 0 ? (
+                    `Wait ${cooldown}s`
+                  ) : (
+                    <>
+                      Rewrite draft <kbd>⌘↵</kbd>
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-quiet"
+                  onClick={() => onAsking(false)}
+                  disabled={revise.isPending}
+                >
+                  Cancel
+                </button>
+              </div>
+              {revise.isError && <p className={s.errorNote}>{reviseError(revise.error)}</p>}
+            </div>
+          )}
           <div className={s.actions}>
             <button
               type="button"
               className="btn btn-primary"
-              disabled={!draft.trim()}
+              disabled={!draft.trim() || revise.isPending}
               onClick={() => (changed ? onDecide("edit", draft) : onDecide("approve"))}
             >
               {changed ? "Save edited draft" : dev ? "Approve" : "Approve & save draft"}
@@ -103,8 +209,18 @@ export const EmailDetail = forwardRef<HTMLTextAreaElement, Props>(function Email
               </button>
             )}
             <span className={s.spacer} />
-            <button type="button" className="btn btn-danger" onClick={() => onDecide("reject")}>
-              Reject <kbd>r</kbd>
+            {!asking && (
+              <button type="button" className="btn" onClick={() => onAsking(true)}>
+                Ask for changes <kbd>r</kbd>
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-quiet btn-danger"
+              onClick={() => onDecide("reject")}
+              disabled={revise.isPending}
+            >
+              Discard
             </button>
           </div>
           <p className={`${s.hint} muted`}>

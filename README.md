@@ -64,7 +64,7 @@ The prompt fix: a "charged twice" complaint was classified as `invoice`, and a t
 ```
 state.py            typed state
 nodes.py            classifier, drafting nodes (support, invoice, lead, general) and no_action
-approval.py         interrupt node (approve / edit / reject)
+approval.py         interrupt node (approve / edit / reject / revise, which loops back to approval)
 save_draft.py       creates the Gmail draft after approval
 send_reply.py       auto-reply node (opt-in), guarded by an atomic DB claim
 graph.py            graph wiring, accepts a checkpointer
@@ -119,9 +119,9 @@ With `DEV_LOGIN=1`, the sign-in page shows "Use the sample inbox", which logs in
 ### Using the dashboard
 
 - **Tabs:** Inbox (classified, no draft yet), Pending (drafts waiting for you), Sent (auto-sent replies) and History (approved, edited, rejected, skipped).
-- **Drafting:** tick emails in Inbox and press "Draft reply" (or "Draft N replies"); drafts appear in Pending, where you approve (saved as a Gmail draft), edit, or reject them.
+- **Drafting:** tick emails in Inbox and press "Draft reply" (or "Draft N replies"); drafts appear in Pending, where you approve (saved as a Gmail draft), edit, ask the model for changes ("Ask for changes": describe what to change and it rewrites the draft; one rewrite per 15 s per user, up to 5 per email), or discard them.
 - **Monitoring:** from an email, choose *Draft for my approval* or *Send automatically* for its conversation. Monitored threads are listed under Settings, where you can change their mode or stop monitoring. Settings also has the automatic-check toggle; "Check now" in the Inbox fetches mail on demand.
-- **Keyboard:** `↑`/`↓` move; in Inbox `s` selects and `d` drafts; in Pending `e` edits, `a` approves and `r` rejects.
+- **Keyboard:** `↑`/`↓` move; in Inbox `s` selects and `d` drafts; in Pending `e` edits, `a` approves and `r` asks for changes.
 
 The CLI acts on the same database:
 

@@ -13,6 +13,9 @@ def approval(state: EmailState) -> dict:
     action = decision["action"]
     if action == "approve":
         return {"status": "approved", "final_draft": state["draft"]}
+    if action == "revise":  # new draft already written by the caller; ask again
+        return {"status": "revised", "draft": decision["draft"],
+                "revisions": state.get("revisions", 0) + 1}
     if action == "edit":
         return {"status": "edited", "final_draft": decision["draft"]}
     return {"status": "rejected", "final_draft": ""}

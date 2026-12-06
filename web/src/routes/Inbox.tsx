@@ -45,6 +45,7 @@ export function Inbox() {
   const [selected, setSelected] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastData | null>(null);
   const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [asking, setAsking] = useState(false);
   const queued = useRef<Queued | null>(null);
   const draftRef = useRef<HTMLTextAreaElement>(null);
 
@@ -54,6 +55,7 @@ export function Inbox() {
   );
   const current = items.find((e) => e.email_id === selected) ?? items[0] ?? null;
   const currentId = current?.email_id ?? null;
+  useEffect(() => setAsking(false), [currentId]);
 
   const detail = useQuery({
     queryKey: ["email", currentId],
@@ -117,7 +119,7 @@ export function Inbox() {
     const dev = me.data?.dev;
     const text =
       action === "reject"
-        ? "Rejected."
+        ? "Discarded."
         : dev
           ? "Approved."
           : action === "edit"
@@ -178,7 +180,7 @@ export function Inbox() {
     onError: () => showToast("Couldn't check your inbox right now."),
   });
 
-  // Keyboard: ↑/↓ move, s selects, d drafts; in Pending e edits, a approves, r rejects.
+  // Keyboard: ↑/↓ move, s selects, d drafts; in Pending e edits, a approves, r asks for changes.
   // Ignored while typing (text fields), but not when a checkbox has focus.
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
@@ -208,7 +210,8 @@ export function Inbox() {
         } else if (key === "a") {
           decide("approve");
         } else if (key === "r") {
-          decide("reject");
+          ev.preventDefault(); // don't type "r" into the box that opens
+          setAsking(true);
         }
       }
     };
@@ -319,6 +322,8 @@ export function Inbox() {
               dev={!!me.data?.dev}
               onDecide={decide}
               onDraft={() => currentId && draft.mutate([currentId])}
+              asking={asking}
+              onAsking={setAsking}
             />
           ) : (
             !list.isPending &&
@@ -348,7 +353,7 @@ export function Inbox() {
                   ? [
                       { keys: ["E"], label: "Edit draft" },
                       { keys: ["A"], label: "Approve" },
-                      { keys: ["R"], label: "Reject" },
+                      { keys: ["R"], label: "Ask for changes" },
                     ]
                   : []),
               ]}

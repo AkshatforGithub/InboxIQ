@@ -58,7 +58,7 @@ export interface Monitor {
 }
 
 export class ApiError extends Error {
-  constructor(public status: number, public detail: string) {
+  constructor(public status: number, public detail: string, public retryAfter?: number) {
     super(detail);
   }
 }
@@ -77,7 +77,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       /* not json */
     }
-    throw new ApiError(res.status, detail);
+    const retry = Number(res.headers.get("Retry-After"));
+    throw new ApiError(res.status, detail, Number.isFinite(retry) && retry > 0 ? retry : undefined);
   }
   return res.json() as Promise<T>;
 }
@@ -90,6 +91,11 @@ export const api = {
     request<EmailItem>(`/api/emails/${encodeURIComponent(id)}/decision`, {
       method: "POST",
       body: JSON.stringify({ action, draft }),
+    }),
+  revise: (id: string, instruction: string, draft?: string) =>
+    request<EmailItem>(`/api/emails/${encodeURIComponent(id)}/revise`, {
+      method: "POST",
+      body: JSON.stringify({ instruction, draft }),
     }),
   draft: (ids: string[]) =>
     request<{ drafting: string[] }>("/api/emails/draft", {

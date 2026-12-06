@@ -55,3 +55,26 @@
 .reason { font-size: var(--text-sm); font-style: italic; max-width: var(--measure); }
 .errorNote { color: var(--oxblood); font-size: var(--text-sm); }
 .errorDetail { display: block; margin-top: 4px; color: var(--ink-muted); font-size: 12px; overflow-wrap: anywhere; }
+.ask {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: var(--measure);
+  padding: 14px 16px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--sand);
+}
+.askInput {
+  width: 100%;
+  min-height: 72px;
+  resize: vertical;
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+.askInput:focus { outline: none; border-color: var(--rule-strong); box-shadow: 0 0 0 3px rgb(168 75 37 / 0.12); }
+.ask .actions :global(.btn) { gap: 8px; }

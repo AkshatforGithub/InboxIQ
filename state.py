@@ -17,4 +17,5 @@ class EmailState(TypedDict, total=False):
     final_draft: str
     draft_id: str
     sent_message_id: str
+    revisions: int   # times the user asked the model to rewrite the pending draft
     requested: bool  # user asked for a reply (selected it, or monitors the thread)

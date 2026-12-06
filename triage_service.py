@@ -5,6 +5,7 @@ Flow:
                   (one cheap LLM call each, no draft), and runs monitored threads automatically.
   draft_emails    the user picked emails in the Inbox view: run the graph to write drafts.
   decide          approve / edit / reject a pending draft.
+  revise          have the model rewrite a pending draft from the user's instructions.
 """
 import json
 import logging
@@ -21,7 +22,7 @@ from api.db import checkpointer, session_scope
 from api.gmail_auth import service_for_user
 from api.models import EmailIndex, MonitoredThread, Settings, User
 from graph import build_graph
-from nodes import classify
+from nodes import classify, revise_draft
 import gmail_client
 
 log = logging.getLogger("triage")
@@ -37,6 +38,11 @@ TABS = {
     "history": ("approved", "edited", "rejected", "skipped"),
 }
 DRAFTABLE = ("new", "error", "classifying")
+MAX_REVISIONS = 5
+
+
+class RevisionLimit(Exception):
+    pass
 
 
 @lru_cache(maxsize=1)
@@ -345,6 +351,30 @@ def decide(db: Session, user: User, email_id: str, action: str, draft: str | Non
         lf.create_score(trace_id=row.trace_id, name="human_decision", value=action,
                         data_type="CATEGORICAL", comment=row.category)
         lf.flush()
+    return serialize(row, monitors(db, user))
+
+
+def revise(db: Session, user: User, email_id: str, instruction: str, draft: str | None = None) -> dict | None:
+    """Rewrite the pending draft (or the user's unsaved edit of it); it stays in Pending."""
+    row = _row(db, user, email_id)
+    if row is None:
+        return None
+    if row.status != "pending":
+        raise ValueError(f"email is {row.status}, not pending")
+    v = graph().get_state({"configurable": {"thread_id": thread_id(user, email_id)}}).values
+    if v.get("revisions", 0) >= MAX_REVISIONS:
+        raise RevisionLimit()
+    handler = CallbackHandler()
+    cfg = {"callbacks": [handler], "run_name": "revise-draft", "metadata": _metadata(user, email_id)}
+    new = revise_draft(v, (draft or "").strip() or v.get("draft", ""), instruction, cfg)
+    if not new.strip():
+        raise RuntimeError("model returned an empty draft")
+    graph().invoke(Command(resume={"action": "revise", "draft": new}), _config(user, email_id, handler, None))
+    row = _sync_index(db, user, email_id)
+    if row.trace_id:
+        get_client().create_score(trace_id=row.trace_id, name="human_decision", value="revise",
+                                  data_type="CATEGORICAL", comment=instruction[:200])
+    get_client().flush()
     return serialize(row, monitors(db, user))
 
 
