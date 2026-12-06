@@ -6,6 +6,7 @@
   "rewrites": [
     { "source": "/api/:path*", "destination": "https://inboxiq-api-flep.onrender.com/api/:path*" },
     { "source": "/auth/:path*", "destination": "https://inboxiq-api-flep.onrender.com/auth/:path*" },
+    { "source": "/healthz", "destination": "https://inboxiq-api-flep.onrender.com/healthz" },
     { "source": "/((?!assets/).*)", "destination": "/index.html" }
   ]
 }

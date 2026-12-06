@@ -1,6 +1,8 @@
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Navigate, useSearchParams } from "react-router-dom";
-import { api } from "../api";
+import { api, waitForServer } from "../api";
+import { Spinner } from "../components/Loader";
 import s from "./SignIn.module.css";
 
 const ERRORS: Record<string, string> = {
@@ -23,6 +25,24 @@ function GoogleMark() {
 export function SignIn() {
   const [params] = useSearchParams();
   const me = useQuery({ queryKey: ["me"], queryFn: api.me, retry: false });
+  const [phase, setPhase] = useState<"idle" | "starting" | "failed">("idle");
+
+  // Wake the API in the background as soon as someone lands here.
+  useEffect(() => {
+    void waitForServer(60_000);
+  }, []);
+
+  async function signIn(e: React.MouseEvent<HTMLAnchorElement>) {
+    e.preventDefault();
+    if (phase === "starting") return;
+    setPhase("starting");
+    if (await waitForServer()) {
+      window.location.href = "/auth/google/login";
+    } else {
+      setPhase("failed");
+    }
+  }
+
   if (me.isSuccess) return <Navigate to="/inbox" replace />;
 
   const waitlist = params.get("waitlist") === "1";
@@ -49,10 +69,22 @@ export function SignIn() {
           </div>
         ) : (
           <>
-            {error && <div className={s.error}>{ERRORS[error] ?? "Sign-in didn't complete. Please try again."}</div>}
+            {error && phase === "idle" && (
+              <div className={s.error}>{ERRORS[error] ?? "Sign-in didn't complete. Please try again."}</div>
+            )}
+            {phase === "failed" && (
+              <div className={s.error}>We couldn't reach InboxIQ just now. Please try again in a minute.</div>
+            )}
             <div className={s.actions}>
-              <a className="btn" href="/auth/google/login">
-                <GoogleMark /> Continue with Google
+              <a
+                className="btn"
+                href="/auth/google/login"
+                onClick={signIn}
+                aria-disabled={phase === "starting"}
+                aria-busy={phase === "starting"}
+              >
+                {phase === "starting" ? <Spinner /> : <GoogleMark />}
+                {phase === "starting" ? "Getting things ready…" : "Continue with Google"}
               </a>
               {import.meta.env.DEV && (
                 <a className="btn btn-quiet" href="/auth/dev-login">
@@ -60,6 +92,11 @@ export function SignIn() {
                 </a>
               )}
             </div>
+            {phase === "starting" && (
+              <p className={`${s.foot} muted`} role="status">
+                This can take up to a minute if InboxIQ hasn't been used for a while.
+              </p>
+            )}
             <p className={`${s.foot} muted`}>
               Private beta. Google will show a “hasn't verified this app” screen; choose
               Advanced, then continue. Google's screen mentions sending email: InboxIQ only sends if

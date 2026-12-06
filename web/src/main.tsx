@@ -13,6 +13,7 @@ import { ApiError, api } from "./api";
 import { SignIn } from "./routes/SignIn";
 import { Inbox } from "./routes/Inbox";
 import { Settings } from "./routes/Settings";
+import { PageLoader } from "./components/Loader";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -25,7 +26,8 @@ const queryClient = new QueryClient({
 
 function RequireAuth({ children }: { children: React.ReactElement }) {
   const me = useQuery({ queryKey: ["me"], queryFn: api.me });
-  if (me.isPending) return null;
+  if (me.isPending)
+    return <PageLoader hint="This can take up to a minute if InboxIQ hasn't been used for a while." />;
   if (me.error instanceof ApiError && me.error.status === 401) return <Navigate to="/" replace />;
   if (me.error) return <p style={{ padding: 24 }}>Could not reach the server. Try again shortly.</p>;
   return children;

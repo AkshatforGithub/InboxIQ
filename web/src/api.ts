@@ -111,6 +111,28 @@ export const api = {
   logout: () => fetch("/auth/logout", { method: "POST", credentials: "include" }),
 };
 
+/** True once the API itself answers (not the host's "waking up" page). */
+async function serverReady(): Promise<boolean> {
+  try {
+    const res = await fetch("/healthz", { cache: "no-store" });
+    if (!res.ok || !res.headers.get("content-type")?.includes("application/json")) return false;
+    const data = await res.json();
+    return data?.ok === true;
+  } catch {
+    return false;
+  }
+}
+
+/** The free API host sleeps when idle; poll until it is up. Resolves false on timeout. */
+export async function waitForServer(timeoutMs = 120_000): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await serverReady()) return true;
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+  return false;
+}
+
 export function senderName(from: string): string {
   const m = from.match(/^\s*"?([^"<]+?)"?\s*<.+>$/);
   return m ? m[1] : from;
