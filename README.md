@@ -46,7 +46,7 @@ flowchart TD
 - **Revisions:** "Ask for changes" rewrites the pending draft outside the graph (`revise_draft` in `nodes.py`), then resumes it with a `revise` decision that loops back to `approval`, so the new draft waits for approval again. A failed rewrite leaves the pending draft untouched. The state counts `revisions`, capped at 5 per email.
 - **Model fallback:** drafting calls go to `GROQ_MODEL` with a timeout (`GROQ_TIMEOUT_SECONDS`) and fall back to `GROQ_FALLBACK_MODEL` if the main model errors, times out or is rate limited.
 - **Per-run settings** (Gmail service, `auto_send` from the monitored thread's mode, the send claim) go in `config["configurable"]`, not in state, so they never reach checkpoints.
-- **Observability:** one Langfuse trace per email, grouped by session and tagged by client. Prompts are fetched from Langfuse at runtime, and each decision is logged as a `human_decision` score (auto-sent replies get an `auto_sent` score).
+- **Observability:** one Langfuse trace per email, grouped into one session per user and tagged by plan (`plan:<plan>`). Prompts are fetched from Langfuse at runtime, and each decision is logged as a `human_decision` score (auto-sent replies get an `auto_sent` score).
 
 ## Metrics
 
@@ -57,7 +57,7 @@ flowchart TD
 | Models | drafting: `openai/gpt-oss-120b` (`GROQ_MODEL`), falling back to `openai/gpt-oss-20b` (`GROQ_FALLBACK_MODEL`); sorting: `openai/gpt-oss-20b` (`GROQ_CLASSIFY_MODEL`), on Groq. Separate models have separate Groq rate limits | config |
 | Model price | $0.15 per 1M input tokens, $0.60 per 1M output tokens | Langfuse model definition |
 | Skipped-path trace | about 400 tokens, 0.7 to 2.8 s end to end | observed in Langfuse |
-| Estimated cost per email | about $0.0001 skipped, about $0.0003 with a draft | estimate from token counts, verify in Langfuse by client tag |
+| Estimated cost per email | about $0.0001 skipped, about $0.0003 with a draft | estimate from token counts, verify in Langfuse per user or plan tag |
 | Routing check | 10 hand-labelled sample emails, all routed as intended after one prompt fix | manual check, not an eval set |
 
 The prompt fix: a "charged twice" complaint was classified as `invoice`, and a tie-break rule in the classifier prompt moved it to `support`. Accuracy has not been measured on a held-out set, because this project is about the production side (state, approval, observability), not evaluation.
@@ -117,7 +117,7 @@ python -m api.worker                        # polls every user's inbox every POL
 cd web && npm run dev                       # http://localhost:5173 (proxies /api and /auth to :8001)
 ```
 
-With `DEV_LOGIN=1`, the sign-in page shows "Use the sample inbox", which logs in as a dev user whose inbox is `emails.json`. That user needs no Google setup.
+With `DEV_LOGIN=1` and the Vite dev server (`npm run dev`), the sign-in page shows "Use the sample inbox", which logs in as a dev user whose inbox is `emails.json`. That user needs no Google setup.
 
 ### Using the dashboard
 
@@ -131,8 +131,9 @@ The CLI acts on the same database:
 
 ```bash
 python cli.py ingest                       # dev user, emails.json
+python cli.py draft e1 e3                  # write drafts for chosen inbox emails
 python cli.py status
-python cli.py review
+python cli.py review                       # approve / edit / reject pending drafts
 python cli.py --user you@gmail.com status  # a user who signed in through the web app
 ```
 
